@@ -93,7 +93,10 @@
     "asset-emulated-tip-macos": "Executado via Rosetta 2",
     "asset-emulated-tip-windows": "Executado via emulação",
     "asset-unverified": "Plataforma não confirmada",
-    "asset-unverified-tip": "Plataforma ausente no nome do arquivo e não foi possível inferir pelos recursos da mesma versão ou pelo repositório"
+    "asset-unverified-tip": "Plataforma ausente no nome do arquivo e não foi possível inferir pelos recursos da mesma versão ou pelo repositório",
+    "regenerate-ai-summary": "Resumir novamente",
+    "summary-cached": "Em cache",
+    "summary-cached-at": "Em cache {{time}}"
   },
   "releasePluginRecommendations": {
     "plugin-analysis-failed": "Falha na análise do plug-in",
@@ -243,7 +246,10 @@
     "retry": "Tente novamente",
     "this-repository-has-no-releases": "Atualmente não há versão neste repositório.",
     "v1-live-releases-loaded": "{{v1}} As liberações foram obtidas em tempo real",
-    "release-pagination": "Liberar paginação"
+    "release-pagination": "Liberar paginação",
+    "regenerate-summary": "Resumir novamente",
+    "summary-cached": "Em cache",
+    "summary-cached-at": "Em cache {{time}}"
   },
   "subscriptionRepoCard": {
     "no-description": "Ainda não há descrição",
@@ -261,7 +267,8 @@
     "confirm-unstar": "Confirmar Cancelar Estrela",
     "cancel": "Cancelar",
     "confirm-unstar-2": "Confirmar cancelamento",
-    "are-you-sure-you-want-to-unstar-v1-this-will-rem": "Tem certeza de que deseja cancelar a estrela \"{{v1}}\"? Isso removerá o repositório da sua coleção GitHub."
+    "are-you-sure-you-want-to-unstar-v1-this-will-rem": "Tem certeza de que deseja cancelar a estrela \"{{v1}}\"? Isso removerá o repositório da sua coleção GitHub.",
+    "archived-star-disabled-hint": "Este repositório está arquivado; o GitHub restringe operações de Star/Unstar"
   },
   "useReleaseTimelineActions": {
     "all-marked-as-read": "Todos marcados como lidos",

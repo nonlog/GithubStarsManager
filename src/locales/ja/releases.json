@@ -93,7 +93,10 @@
     "asset-emulated-tip-macos": "Rosetta 2 で実行されます",
     "asset-emulated-tip-windows": "エミュレーションで実行されます",
     "asset-unverified": "プラットフォーム未確認",
-    "asset-unverified-tip": "ファイル名にプラットフォームがなく、同じリリースのアセットやリポジトリ情報からも判定できませんでした"
+    "asset-unverified-tip": "ファイル名にプラットフォームがなく、同じリリースのアセットやリポジトリ情報からも判定できませんでした",
+    "regenerate-ai-summary": "再要約",
+    "summary-cached": "キャッシュ済み",
+    "summary-cached-at": "{{time}} にキャッシュ"
   },
   "releasePluginRecommendations": {
     "plugin-analysis-failed": "プラグイン解析に失敗しました",
@@ -243,7 +246,10 @@
     "retry": "もう一度やり直してください",
     "this-repository-has-no-releases": "現在、このリポジトリにはリリースがありません。",
     "v1-live-releases-loaded": "{{v1}} リリースはリアルタイムで取得されました",
-    "release-pagination": "リリースページング"
+    "release-pagination": "リリースページング",
+    "regenerate-summary": "再要約",
+    "summary-cached": "キャッシュ済み",
+    "summary-cached-at": "{{time}} にキャッシュ"
   },
   "subscriptionRepoCard": {
     "no-description": "まだ説明がありません",
@@ -261,7 +267,8 @@
     "confirm-unstar": "確認してスターをキャンセル",
     "cancel": "キャンセル",
     "confirm-unstar-2": "キャンセルの確認",
-    "are-you-sure-you-want-to-unstar-v1-this-will-rem": "スター「{{v1}}」をキャンセルしてもよろしいですか?これにより、GitHub コレクションからリポジトリが削除されます。"
+    "are-you-sure-you-want-to-unstar-v1-this-will-rem": "スター「{{v1}}」をキャンセルしてもよろしいですか?これにより、GitHub コレクションからリポジトリが削除されます。",
+    "archived-star-disabled-hint": "このリポジトリはアーカイブ済みのため、GitHub により Star/Unstar 操作が制限されています"
   },
   "useReleaseTimelineActions": {
     "all-marked-as-read": "すべて既読としてマークされています",
