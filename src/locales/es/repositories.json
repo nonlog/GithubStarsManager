@@ -192,7 +192,17 @@
     "try-different-keywords-use-ai-search-for-semanti": "Intente utilizar diferentes palabras clave, utilice la búsqueda mediante IA para obtener coincidencias semánticas o revise la ortografía.",
     "click-sync-to-load-your-starred-repositories": "Haga clic en Sincronizar para cargar su repositorio destacado.",
     "switch-to-another-category-or-sync-to-load-more": "Cambie a otras categorías o utilice la sincronización para cargar más almacenes.",
-    "clear-all-filters": "Limpiar todos los filtros"
+    "clear-all-filters": "Limpiar todos los filtros",
+    "load-your-starred-repositories": "Carga tus repositorios con estrella",
+    "sync-stars-empty-description": "Sincroniza tus estrellas de GitHub para organizar categorías, buscar con IA y seguir lanzamientos.",
+    "sync-starred-repositories": "Sincronizar repositorios con estrella",
+    "syncing-starred-repositories": "Sincronizando repositorios con estrella…",
+    "sync-scope-label": "Alcance de sincronización: {{scope}}",
+    "sync-scope-stars-only": "Solo repositorios con estrella",
+    "sync-scope-stars-and-lists": "Repositorios con estrella y GitHub Lists",
+    "change-scope": "Cambiar alcance",
+    "foreground-keep-tab-open-hint": "Ejecutándose en primer plano: mantén esta pestaña abierta y el equipo activo",
+    "clear-search-and-filters": "Limpiar búsqueda y filtros"
   },
   "useBulkRepositoryActions": {
     "unstar-confirmation": "Cancelar confirmación de estrella",
@@ -234,7 +244,8 @@
     "ai-analysis-stopped-success-successcount-failed": "¡El análisis de IA se ha detenido! Éxito: {{successCount}}, Fracaso: {{failedCount}}",
     "ai-analysis-completed-success-successcount-faile": "¡Análisis de IA completado! Éxito: {{successCount}}, Fracaso: {{failedCount}} (Respuesta promedio: {{v3}}ms)",
     "bulk-ai-analysis-failed": "El análisis de IA por lotes falló",
-    "ai-analysis-failed-please-check-ai-configuration": "El análisis de IA falló, verifique la configuración de IA y la conexión de red."
+    "ai-analysis-failed-please-check-ai-configuration": "El análisis de IA falló, verifique la configuración de IA y la conexión de red.",
+    "foreground-execution-warning": "Nota: El análisis se ejecuta en primer plano en el navegador. Cerrar esta pestaña, cambiar de aplicación o suspender el dispositivo detendrá el proceso. Los repositorios completados se guardan de forma incremental y podrás reanudar después con «Analizar no analizado»."
   },
   "useRepositoryCardActions": {
     "github-token-not-found-please-login-again": "No se encontró el token de GitHub. Inicie sesión nuevamente.",
@@ -282,7 +293,13 @@
     "sync-failed-please-check-your-network-connection": "Error de sincronización. Verifique su conexión de red o vuelva a intentarlo más tarde.",
     "list-sync-new-categories_one": " ({{count}} categoría nueva creada)",
     "list-sync-new-categories_other": " ({{count}} categorías nuevas creadas)",
-    "list-sync-complete": "Se sincronizaron {{lists}} listas ({{newCount}} categorías nuevas creadas)."
+    "list-sync-complete": "Se sincronizaron {{lists}} listas ({{newCount}} categorías nuevas creadas).",
+    "vector-fallback-unavailable": "Búsqueda vectorial no disponible; se muestran resultados por palabras clave.",
+    "vector-fallback-embedding-failed": "Búsqueda vectorial no disponible (error del servicio de embeddings); se muestran resultados por palabras clave.",
+    "vector-fallback-dense-failed": "Búsqueda vectorial no disponible (error del índice vectorial); se muestran resultados por palabras clave.",
+    "vector-fallback-no-matches": "La búsqueda vectorial no encontró coincidencias semánticas; se muestran resultados por palabras clave.",
+    "search-unexpected-error": "La búsqueda falló debido a un error inesperado. Inténtalo de nuevo.",
+    "retry": "Reintentar"
   },
   "repositoryHealthPanel": {
     "activity": "Actividad",

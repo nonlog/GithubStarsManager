@@ -770,3 +770,680 @@ describe('GitHubApiService search 端点限流隔离', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('GitHubApiService.graphqlFetchRepositoryReadmes', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  const encodeBase64 = (text: string) => Buffer.from(text, 'utf8').toString('base64');
+
+  it('batches up to 32 repos per POST /graphql call and resolves standard README variants with zero REST calls', async () => {
+    vi.useFakeTimers();
+    const fullNames = Array.from({ length: 40 }, (_, i) => `org${i}/repo-${i}`);
+    let graphqlCalls = 0;
+    let restCalls = 0;
+    const chunkSizes: number[] = [];
+
+    const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const pathname = new URL(String(input)).pathname;
+      if (pathname === '/graphql' && init?.method === 'POST') {
+        graphqlCalls++;
+        const parsed = JSON.parse(String(init.body)) as { query: string };
+        const aliases = [...parsed.query.matchAll(/\ba(\d+): repository\(owner: "([^"]+)", name: "([^"]+)"\)/g)];
+        chunkSizes.push(aliases.length);
+        const data: Record<string, unknown> = {};
+        for (const [, idxStr, owner, name] of aliases) {
+          const idx = Number(idxStr);
+          const repoNum = Number(name.replace('repo-', ''));
+          const variant = repoNum % 5;
+          data[`a${idx}`] = {
+            readmeMd: variant === 0 ? { text: `# MD ${owner}/${name}` } : null,
+            readmeLowerMd: variant === 1 ? { text: `# lower ${owner}/${name}` } : null,
+            readmeUpperMd: variant === 2 ? { text: `# UPPER ${owner}/${name}` } : null,
+            readmeRst: variant === 3 ? { text: `RST ${owner}/${name}` } : null,
+            readmePlain: variant === 4 ? { text: `PLAIN ${owner}/${name}` } : null,
+            rootTree: { entries: [{ name: 'package.json', type: 'blob' }] },
+          };
+        }
+        return new Response(JSON.stringify({ data }), { status: 200 });
+      }
+      restCalls++;
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = new GitHubApiService('test-token');
+    const pending = service.graphqlFetchRepositoryReadmes(fullNames, { batchSize: 64 });
+    await vi.advanceTimersByTimeAsync(200);
+    const result = await pending;
+
+    expect(graphqlCalls).toBe(2);
+    expect(chunkSizes).toEqual([32, 8]);
+    expect(restCalls).toBe(0);
+    expect(result.get('org0/repo-0')).toBe('# MD org0/repo-0');
+    expect(result.get('org1/repo-1')).toBe('# lower org1/repo-1');
+    expect(result.get('org2/repo-2')).toBe('# UPPER org2/repo-2');
+    expect(result.get('org3/repo-3')).toBe('RST org3/repo-3');
+    expect(result.get('org4/repo-4')).toBe('PLAIN org4/repo-4');
+    expect(result.size).toBe(40);
+  });
+
+  it('skips REST fallback when GraphQL rootTree confirms no README exists, and falls back only for non-standard README names with max concurrency 5', async () => {
+    const fullNames = [
+      'org/no-readme',
+      'org/empty-repo',
+      'org/readme-dir-only',
+      ...Array.from({ length: 7 }, (_, i) => `org/custom-${i}`),
+    ];
+
+    let activeRest = 0;
+    let maxRestConcurrency = 0;
+    const restPaths: string[] = [];
+
+    const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const pathname = new URL(String(input)).pathname;
+      if (pathname === '/graphql' && init?.method === 'POST') {
+        const data: Record<string, unknown> = {
+          a0: {
+            readmeMd: null, readmeLowerMd: null, readmeUpperMd: null, readmeRst: null, readmePlain: null,
+            rootTree: { entries: [{ name: 'src', type: 'tree' }, { name: 'package.json', type: 'blob' }] },
+          },
+          a1: {
+            readmeMd: null, readmeLowerMd: null, readmeUpperMd: null, readmeRst: null, readmePlain: null,
+            rootTree: null,
+          },
+          a2: {
+            readmeMd: null, readmeLowerMd: null, readmeUpperMd: null, readmeRst: null, readmePlain: null,
+            rootTree: { entries: [{ name: 'README', type: 'tree' }] },
+          },
+        };
+        for (let i = 0; i < 7; i++) {
+          data[`a${i + 3}`] = {
+            readmeMd: null, readmeLowerMd: null, readmeUpperMd: null, readmeRst: null, readmePlain: null,
+            rootTree: { entries: [{ name: 'Readme.markdown', type: 'blob' }] },
+          };
+        }
+        return new Response(JSON.stringify({ data }), { status: 200 });
+      }
+
+      restPaths.push(pathname);
+      activeRest++;
+      maxRestConcurrency = Math.max(maxRestConcurrency, activeRest);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      activeRest--;
+      return new Response(JSON.stringify({
+        content: encodeBase64(`REST fallback for ${pathname}`),
+        encoding: 'base64',
+      }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = new GitHubApiService('test-token');
+    const result = await service.graphqlFetchRepositoryReadmes(fullNames);
+
+    expect(result.get('org/no-readme')).toBe('');
+    expect(result.get('org/empty-repo')).toBe('');
+    expect(result.get('org/readme-dir-only')).toBe('');
+    expect(restPaths).toHaveLength(7);
+    expect(maxRestConcurrency).toBeLessThanOrEqual(5);
+    expect(result.get('org/custom-0')).toBe('REST fallback for /repos/org/custom-0/readme');
+  });
+
+  it('falls back to REST when canUseGraphQL() is false or when GraphQL batch fails', async () => {
+    const restCalls: string[] = [];
+    const graphqlCalls: number[] = [];
+
+    const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const pathname = new URL(String(input)).pathname;
+      if (pathname === '/graphql' && init?.method === 'POST') {
+        graphqlCalls.push(1);
+        return new Response(JSON.stringify({ errors: [{ message: 'GraphQL down' }] }), { status: 200 });
+      }
+      restCalls.push(pathname);
+      return new Response(JSON.stringify({
+        content: encodeBase64(`REST ${pathname}`),
+        encoding: 'base64',
+      }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    // Case 1: unauthenticated (canUseGraphQL() === false)
+    const unauthService = new GitHubApiService('');
+    expect(unauthService.canUseGraphQL()).toBe(false);
+    const unauthResult = await unauthService.graphqlFetchRepositoryReadmes(['a/b', 'c/d']);
+    expect(graphqlCalls).toHaveLength(0);
+    expect(restCalls).toEqual(['/repos/a/b/readme', '/repos/c/d/readme']);
+    expect(unauthResult.get('a/b')).toBe('REST /repos/a/b/readme');
+
+    // Case 2: authenticated but GraphQL returns empty data / error
+    restCalls.length = 0;
+    const authService = new GitHubApiService('test-token');
+    const fallbackResult = await authService.graphqlFetchRepositoryReadmes(['e/f']);
+    expect(graphqlCalls).toHaveLength(1);
+    expect(restCalls).toEqual(['/repos/e/f/readme']);
+    expect(fallbackResult.get('e/f')).toBe('REST /repos/e/f/readme');
+  });
+
+  it('honors AbortSignal during GraphQL pacing and REST fallback, throwing Aborted immediately', async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const fullNames = Array.from({ length: 40 }, (_, i) => `org/repo-${i}`);
+    let graphqlCalls = 0;
+
+    const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const pathname = new URL(String(input)).pathname;
+      if (pathname === '/graphql' && init?.method === 'POST') {
+        graphqlCalls++;
+        const data: Record<string, unknown> = {};
+        for (let i = 0; i < 32; i++) {
+          data[`a${i}`] = {
+            readmeMd: { text: `# ${i}` },
+            readmeLowerMd: null, readmeUpperMd: null, readmeRst: null, readmePlain: null,
+            rootTree: { entries: [] },
+          };
+        }
+        return new Response(JSON.stringify({ data }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = new GitHubApiService('test-token');
+    const promise = service.graphqlFetchRepositoryReadmes(fullNames, { signal: controller.signal });
+    // Chunk 1 finishes and enters 150ms pacing delay; abort during pacing
+    await Promise.resolve();
+    await Promise.resolve();
+    controller.abort();
+    await expect(promise).rejects.toThrow('Aborted');
+    expect(graphqlCalls).toBe(1);
+  });
+
+  it('queues REST fallback for partial GraphQL node errors (non-NOT_FOUND) while keeping empty string for NOT_FOUND', async () => {
+    const restPaths: string[] = [];
+
+    const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const pathname = new URL(String(input)).pathname;
+      if (pathname === '/graphql' && init?.method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            data: {
+              a0: null,
+              a1: {
+                readmeMd: null, readmeLowerMd: null, readmeUpperMd: null, readmeRst: null, readmePlain: null,
+                rootTree: null,
+              },
+              a2: null,
+            },
+            errors: [
+              { type: 'RATE_LIMITED', path: ['a0'], message: 'API rate limit' },
+              { type: 'TIMEOUT', path: ['a1', 'rootTree'], message: 'Timeout on rootTree' },
+              { type: 'NOT_FOUND', path: ['a2'], message: 'Could not resolve to a Repository' },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      restPaths.push(pathname);
+      return new Response(
+        JSON.stringify({
+          content: encodeBase64(`REST fallback for ${pathname}`),
+          encoding: 'base64',
+        }),
+        { status: 200 },
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = new GitHubApiService('test-token');
+    const result = await service.graphqlFetchRepositoryReadmes([
+      'org/rate-limited',
+      'org/tree-timeout',
+      'org/missing-repo',
+    ]);
+
+    expect(restPaths).toEqual([
+      '/repos/org/rate-limited/readme',
+      '/repos/org/tree-timeout/readme',
+    ]);
+    expect(result.get('org/rate-limited')).toBe('REST fallback for /repos/org/rate-limited/readme');
+    expect(result.get('org/tree-timeout')).toBe('REST fallback for /repos/org/tree-timeout/readme');
+    expect(result.get('org/missing-repo')).toBe('');
+  });
+});
+
+describe('GitHubApiService GraphQL release pre-filter & bounded pagination', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const makeGraphqlReleaseNode = (
+    id: number,
+    publishedAt: string,
+    overrides: Partial<{
+      tagName: string;
+      name: string | null;
+      description: string | null;
+      updatedAt: string;
+      isDraft: boolean;
+      isPrerelease: boolean;
+      assets: Array<{ name: string; size: number; updatedAt: string }>;
+      totalCount: number;
+    }> = {},
+  ) => {
+    const assets = overrides.assets ?? [
+      { name: 'app.dmg', size: 1000, updatedAt: '2026-01-01T00:00:00Z' },
+    ];
+    return {
+      databaseId: id,
+      tagName: overrides.tagName ?? `v${id}`,
+      name: overrides.name !== undefined ? overrides.name : `Release ${id}`,
+      description: overrides.description !== undefined ? overrides.description : null,
+      publishedAt,
+      updatedAt: overrides.updatedAt ?? publishedAt,
+      isDraft: overrides.isDraft ?? false,
+      isPrerelease: overrides.isPrerelease ?? false,
+      releaseAssets: {
+        totalCount: overrides.totalCount ?? assets.length,
+        nodes: assets,
+      },
+    };
+  };
+
+  it('skips REST calls for unchanged synced repos and hydrates only repos with new releases or changed latest assets', async () => {
+    const unchangedRepo = makeRepository(1, 'owner/unchanged', {
+      has_fetched_releases: true,
+      last_release_fetch_time: '2026-01-05T00:00:00.000Z',
+    });
+    const newReleaseRepo = makeRepository(2, 'owner/has-new', {
+      has_fetched_releases: true,
+      last_release_fetch_time: '2026-01-05T00:00:00.000Z',
+    });
+    const changedAssetRepo = makeRepository(3, 'owner/changed-asset', {
+      has_fetched_releases: true,
+      last_release_fetch_time: '2026-01-05T00:00:00.000Z',
+    });
+
+    const localUnchanged = makeRelease(10, '2026-01-03T00:00:00.000Z', {
+      repository: { id: 1, full_name: 'owner/unchanged', name: 'unchanged' },
+    });
+    const localHasNew = makeRelease(20, '2026-01-03T00:00:00.000Z', {
+      repository: { id: 2, full_name: 'owner/has-new', name: 'has-new' },
+    });
+    const localChangedAsset = makeRelease(30, '2026-01-03T00:00:00.000Z', {
+      repository: { id: 3, full_name: 'owner/changed-asset', name: 'changed-asset' },
+    });
+
+    const graphqlCalls: string[] = [];
+    const restPaths: string[] = [];
+
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const pathname = new URL(String(input)).pathname;
+      if (pathname === '/graphql' && init?.method === 'POST') {
+        graphqlCalls.push(String(init.body ?? ''));
+        return new Response(JSON.stringify({
+          data: {
+            a0: {
+              latestRelease: makeGraphqlReleaseNode(10, '2026-01-03T00:00:00Z'),
+              releases: { nodes: [makeGraphqlReleaseNode(10, '2026-01-03T00:00:00Z')] },
+            },
+            a1: {
+              latestRelease: makeGraphqlReleaseNode(21, '2026-01-06T00:00:00Z'),
+              releases: {
+                nodes: [
+                  makeGraphqlReleaseNode(21, '2026-01-06T00:00:00Z'),
+                  makeGraphqlReleaseNode(20, '2026-01-03T00:00:00Z'),
+                ],
+              },
+            },
+            a2: {
+              latestRelease: makeGraphqlReleaseNode(30, '2026-01-03T00:00:00Z', {
+                assets: [{ name: 'app.dmg', size: 2048, updatedAt: '2026-01-06T12:00:00Z' }],
+              }),
+              releases: {
+                nodes: [
+                  makeGraphqlReleaseNode(30, '2026-01-03T00:00:00Z', {
+                    assets: [{ name: 'app.dmg', size: 2048, updatedAt: '2026-01-06T12:00:00Z' }],
+                  }),
+                ],
+              },
+            },
+          },
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
+      restPaths.push(pathname);
+      if (pathname === '/repos/owner/has-new/releases') {
+        return new Response(JSON.stringify([
+          {
+            id: 21,
+            tag_name: 'v21',
+            name: 'Release 21',
+            body: 'new notes',
+            published_at: '2026-01-06T00:00:00Z',
+            html_url: 'https://github.com/owner/has-new/releases/tag/v21',
+            zipball_url: 'https://api.github.com/repos/owner/has-new/zipball/v21',
+            tarball_url: 'https://api.github.com/repos/owner/has-new/tarball/v21',
+            prerelease: false,
+            draft: false,
+            assets: [{ id: 921, name: 'app.dmg', size: 1000, download_count: 1, browser_download_url: 'https://example.com/21', content_type: 'application/octet-stream', created_at: '2026-01-06T00:00:00Z', updated_at: '2026-01-06T00:00:00Z' }],
+          },
+          {
+            id: 20,
+            tag_name: 'v20',
+            name: 'Release 20',
+            body: '',
+            published_at: '2026-01-03T00:00:00Z',
+            html_url: 'https://github.com/owner/has-new/releases/tag/v20',
+            prerelease: false,
+            draft: false,
+            assets: [],
+          },
+        ]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (pathname === '/repos/owner/changed-asset/releases') {
+        return new Response(JSON.stringify([
+          {
+            id: 30,
+            tag_name: 'v30',
+            name: 'Release 30',
+            body: '',
+            published_at: '2026-01-03T00:00:00Z',
+            html_url: 'https://github.com/owner/changed-asset/releases/tag/v30',
+            zipball_url: 'https://api.github.com/repos/owner/changed-asset/zipball/v30',
+            tarball_url: 'https://api.github.com/repos/owner/changed-asset/tarball/v30',
+            prerelease: false,
+            draft: false,
+            assets: [{ id: 930, name: 'app.dmg', size: 2048, download_count: 2, browser_download_url: 'https://example.com/30', content_type: 'application/octet-stream', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-06T12:00:00Z' }],
+          },
+        ]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      throw new Error(`Unexpected REST path: ${pathname}`);
+    }));
+
+    const service = new GitHubApiService('token');
+    const localLatestReleasesByRepo = new Map([
+      ['owner/unchanged', localUnchanged],
+      ['owner/has-new', localHasNew],
+      ['owner/changed-asset', localChangedAsset],
+    ]);
+
+    const result = await service.getMultipleRepositoryReleases(
+      [unchangedRepo, newReleaseRepo, changedAssetRepo],
+      { includePreRelease: true, refreshExistingAssets: true, localLatestReleasesByRepo },
+    );
+
+    expect(graphqlCalls).toHaveLength(1);
+    expect(restPaths).toEqual([
+      '/repos/owner/has-new/releases',
+      '/repos/owner/changed-asset/releases',
+    ]);
+    expect(result.failedRepos).toEqual([]);
+    expect(result.releases.map(r => r.id)).toEqual([21]);
+    expect(result.releases[0].assets[0].id).toBe(921);
+    expect(result.releases[0].zipball_url).toBe('https://api.github.com/repos/owner/has-new/zipball/v21');
+    expect(result.latestReleases?.map(r => r.id).sort((a, b) => a - b)).toEqual([21, 30]);
+    const hydratedChanged = result.latestReleases?.find(r => r.id === 30);
+    expect(hydratedChanged?.assets[0].id).toBe(930);
+    expect(hydratedChanged?.assets[0].size).toBe(2048);
+  });
+
+  it('skips REST calls for newly subscribed repos with zero published releases in GraphQL', async () => {
+    const emptyNewRepo = makeRepository(1, 'owner/no-releases', { has_fetched_releases: false });
+    const activeNewRepo = makeRepository(2, 'owner/active-new', { has_fetched_releases: false });
+    const restPaths: string[] = [];
+
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const pathname = new URL(String(input)).pathname;
+      if (pathname === '/graphql' && init?.method === 'POST') {
+        return new Response(JSON.stringify({
+          data: {
+            a0: { latestRelease: null, releases: { nodes: [] } },
+            a1: {
+              latestRelease: makeGraphqlReleaseNode(201, '2026-01-05T00:00:00Z'),
+              releases: { nodes: [makeGraphqlReleaseNode(201, '2026-01-05T00:00:00Z')] },
+            },
+          },
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      restPaths.push(pathname);
+      return new Response(JSON.stringify([
+        {
+          id: 201,
+          tag_name: 'v201',
+          name: 'Release 201',
+          body: 'hello',
+          published_at: '2026-01-05T00:00:00Z',
+          html_url: 'https://github.com/owner/active-new/releases/tag/v201',
+          prerelease: false,
+          draft: false,
+          assets: [],
+        },
+      ]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }));
+
+    const service = new GitHubApiService('token');
+    const result = await service.getMultipleRepositoryReleases(
+      [emptyNewRepo, activeNewRepo],
+      { includePreRelease: true, refreshExistingAssets: true },
+    );
+
+    expect(restPaths).toEqual(['/repos/owner/active-new/releases']);
+    expect(result.releases.map(r => r.id)).toEqual([201]);
+    expect(result.failedRepos).toEqual([]);
+  });
+
+  it('detects latest stable release changes via GraphQL latestRelease when includePreRelease is false and caps REST pre-release scan at 5 pages', async () => {
+    const stableChangedRepo = makeRepository(1, 'owner/stable-changed', {
+      has_fetched_releases: true,
+      last_release_fetch_time: '2026-01-25T00:00:00.000Z',
+    });
+    const allPrereleaseRepo = makeRepository(2, 'owner/only-prereleases', {
+      has_fetched_releases: true,
+      last_release_fetch_time: '2026-01-25T00:00:00.000Z',
+    });
+
+    const localStable = makeRelease(50, '2026-01-05T00:00:00.000Z', {
+      body: 'old notes',
+      repository: { id: 1, full_name: 'owner/stable-changed', name: 'stable-changed' },
+    });
+
+    const prereleaseNodes = Array.from({ length: 10 }, (_, i) =>
+      makeGraphqlReleaseNode(100 + i, `2026-01-${String(20 - i).padStart(2, '0')}T00:00:00Z`, {
+        isPrerelease: true,
+      }),
+    );
+
+    let stableChangedPages = 0;
+    let onlyPrereleasePages = 0;
+
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/graphql' && init?.method === 'POST') {
+        return new Response(JSON.stringify({
+          data: {
+            a0: {
+              // Top 10 are prereleases, but latestRelease (stable) has updated description!
+              latestRelease: makeGraphqlReleaseNode(50, '2026-01-05T00:00:00Z', {
+                description: 'updated notes',
+              }),
+              releases: { nodes: prereleaseNodes },
+            },
+            a1: {
+              // Top 10 are all prereleases and latestRelease is null -> forces REST scan, which must stop at 5 pages
+              latestRelease: null,
+              releases: { nodes: prereleaseNodes },
+            },
+          },
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
+      if (url.pathname === '/repos/owner/stable-changed/releases') {
+        stableChangedPages++;
+        const page = Number(url.searchParams.get('page') ?? '1');
+        if (page === 1) {
+          return new Response(JSON.stringify(
+            Array.from({ length: 10 }, (_, i) => ({
+              id: 100 + i,
+              tag_name: `v100-beta.${i}`,
+              name: `Beta ${i}`,
+              body: '',
+              published_at: `2026-01-${String(20 - i).padStart(2, '0')}T00:00:00Z`,
+              html_url: 'https://github.com/owner/stable-changed/releases',
+              prerelease: true,
+              draft: false,
+              assets: [],
+            })),
+          ), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        return new Response(JSON.stringify([
+          {
+            id: 50,
+            tag_name: 'v50',
+            name: 'Release 50',
+            body: 'updated notes',
+            published_at: '2026-01-05T00:00:00Z',
+            html_url: 'https://github.com/owner/stable-changed/releases/tag/v50',
+            prerelease: false,
+            draft: false,
+            assets: [],
+          },
+        ]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
+      if (url.pathname === '/repos/owner/only-prereleases/releases') {
+        onlyPrereleasePages++;
+        return new Response(JSON.stringify(
+          Array.from({ length: 10 }, (_, i) => ({
+            id: 500 + onlyPrereleasePages * 10 + i,
+            tag_name: `v0-rc.${onlyPrereleasePages}.${i}`,
+            name: `RC ${onlyPrereleasePages}.${i}`,
+            body: '',
+            published_at: '2026-01-01T00:00:00Z',
+            html_url: 'https://github.com/owner/only-prereleases/releases',
+            prerelease: true,
+            draft: false,
+            assets: [],
+          })),
+        ), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
+      throw new Error(`Unexpected path: ${url.pathname}`);
+    }));
+
+    const service = new GitHubApiService('token');
+    const result = await service.getMultipleRepositoryReleases(
+      [stableChangedRepo, allPrereleaseRepo],
+      {
+        includePreRelease: false,
+        refreshExistingAssets: true,
+        localLatestReleasesByRepo: new Map([['owner/stable-changed', localStable]]),
+      },
+    );
+
+    expect(stableChangedPages).toBe(2);
+    expect(onlyPrereleasePages).toBe(5);
+    expect(result.latestReleases?.map(r => r.id)).toEqual([50]);
+    expect(result.latestReleases?.[0].body).toBe('updated notes');
+    expect(result.failedRepos).toEqual([]);
+  });
+
+  it('falls back cleanly to REST when GraphQL fails or canUseGraphQL() is false and isolates per-repo failures', async () => {
+    const repoOk = makeRepository(1, 'owner/ok', {
+      has_fetched_releases: true,
+      last_release_fetch_time: '2026-01-02T00:00:00.000Z',
+    });
+    const repoFail = makeRepository(2, 'owner/broken', {
+      has_fetched_releases: true,
+      last_release_fetch_time: '2026-01-02T00:00:00.000Z',
+    });
+
+    // Case 1: GraphQL returns empty data -> falls back to REST and preserves failedRepos isolation
+    const serviceWithToken = new GitHubApiService('token');
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const pathname = new URL(String(input)).pathname;
+      if (pathname === '/graphql' && init?.method === 'POST') {
+        return new Response(JSON.stringify({ data: null, errors: [{ message: 'GraphQL unavailable' }] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (pathname === '/repos/owner/ok/releases') {
+        return new Response(JSON.stringify([
+          {
+            id: 77,
+            tag_name: 'v77',
+            name: 'Release 77',
+            body: '',
+            published_at: '2026-01-03T00:00:00Z',
+            html_url: 'https://github.com/owner/ok/releases/tag/v77',
+            prerelease: false,
+            draft: false,
+            assets: [],
+          },
+        ]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (pathname === '/repos/owner/broken/releases') {
+        return new Response(JSON.stringify({ message: 'Not Found' }), {
+          status: 404,
+          statusText: 'Not Found',
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      throw new Error(`Unexpected path: ${pathname}`);
+    }));
+
+    const fallbackResult = await serviceWithToken.getMultipleRepositoryReleases([repoOk, repoFail]);
+    expect(fallbackResult.releases.map(r => r.id)).toEqual([77]);
+    expect(fallbackResult.failedRepos).toHaveLength(1);
+    expect(fallbackResult.failedRepos[0].repoId).toBe(2);
+
+    // Case 2: canUseGraphQL() === false (no token and no backendUrl) -> never calls /graphql
+    let graphqlCalled = false;
+    const serviceNoAuth = new GitHubApiService('');
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
+      const pathname = new URL(String(input)).pathname;
+      if (pathname === '/graphql') {
+        graphqlCalled = true;
+        throw new Error('Should not call GraphQL when canUseGraphQL() is false');
+      }
+      return new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }));
+
+    const noAuthResult = await serviceNoAuth.getMultipleRepositoryReleases([repoOk]);
+    expect(graphqlCalled).toBe(false);
+    expect(noAuthResult.releases).toEqual([]);
+    expect(noAuthResult.failedRepos).toEqual([]);
+  });
+
+  it('caps fetchAllReleasesForRepo at 1 page by default and respects maxPages and batchDeadline', async () => {
+    const service = new GitHubApiService('token');
+    const pageSpy = vi.spyOn(service, 'getRepositoryReleasesPage').mockImplementation(async (_o, _r, page = 1) => ({
+      releases: [makeRelease(page, `2026-01-${String(page).padStart(2, '0')}T00:00:00.000Z`)],
+      hasMore: true,
+    }));
+
+    // Default cap: 1 page (30 releases)
+    const defaultReleases = await service.fetchAllReleasesForRepo('owner', 'repo');
+    expect(pageSpy).toHaveBeenCalledTimes(1);
+    expect(defaultReleases.map(r => r.id)).toEqual([1]);
+
+    // Explicit maxPages = 3
+    pageSpy.mockClear();
+    const multiPageReleases = await service.fetchAllReleasesForRepo('owner', 'repo', { maxPages: 3 });
+    expect(pageSpy).toHaveBeenCalledTimes(3);
+    expect(multiPageReleases.map(r => r.id)).toEqual([1, 2, 3]);
+
+    // Expired batchDeadline stops immediately
+    pageSpy.mockClear();
+    const expiredReleases = await service.fetchAllReleasesForRepo('owner', 'repo', {
+      maxPages: 5,
+      batchDeadline: performance.now() - 1,
+    });
+    expect(pageSpy).not.toHaveBeenCalled();
+    expect(expiredReleases).toEqual([]);
+  });
+});

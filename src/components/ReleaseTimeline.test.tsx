@@ -123,8 +123,10 @@ const baseStoreState = () => ({
   batchUnsubscribeReleases: vi.fn(),
   removeReleasesByRepoFullName: vi.fn(),
   updateRepository: vi.fn(),
+  updateRepositoriesMetadata: vi.fn(),
   removeReleaseSourceRepository: vi.fn(),
   updateReleaseSourceRepository: vi.fn(),
+  updateReleaseSourceRepositories: vi.fn(),
   addReleaseSourceRepository: vi.fn(),
   removeReleaseSourceRepositoryByName: vi.fn(),
   releaseViewMode: 'list' as 'list' | 'timeline',
@@ -144,6 +146,7 @@ const baseStoreState = () => ({
   setReleaseShowMode: vi.fn(),
   releaseLatestMode: 'all' as const,
   setReleaseLatestMode: vi.fn(),
+  setCurrentView: vi.fn(),
   rpcDownloadConfig: { enabled: false, host: '', secret: '' },
   backendApiSecret: '',
   aiConfigs: [] as Array<{ id: string }>,
@@ -1558,5 +1561,59 @@ describe('ReleaseTimeline sidebar release source UX', () => {
     await user.click(searchToggle);
     expect(within(sourceList).getByText('owner/Alpha-Tool')).toBeInTheDocument();
     expect(within(sourceList).getByText('other/Beta-App')).toBeInTheDocument();
+  });
+
+  it('shows clickable Go to Repositories and Configure Release Sources buttons when there are zero subscribed repositories', async () => {
+    const user = userEvent.setup();
+    storeState = createStoreState({
+      releases: [],
+      repositories: [],
+      releaseSubscriptions: new Set<number>(),
+    });
+
+    render(<ReleaseTimeline />);
+
+    const mainContent = getMainContent();
+    const goToReposButton = within(mainContent).getByRole('button', { name: '前往仓库页面' });
+    const configureSourcesButton = within(mainContent).getByRole('button', { name: '配置 Release 来源' });
+
+    await user.click(goToReposButton);
+    expect(storeState.setCurrentView).toHaveBeenCalledWith('repositories');
+
+    await user.click(configureSourcesButton);
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('collapses Release filters into a left Sheet drawer with a compact two-row toolbar below 1024px', async () => {
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+    const user = userEvent.setup();
+
+    try {
+      render(<ReleaseTimeline />);
+
+      // Sidebar is not rendered inline on mobile
+      expect(document.querySelector('aside[data-context-sidebar="releases"]')).toBeNull();
+      expect(screen.getByTestId('mobile-releases-toolbar')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: /Release时间线/ })).toBeInTheDocument();
+
+      // Open the mobile filters drawer
+      const filterTrigger = screen.getByRole('button', { name: '发布筛选' });
+      expect(filterTrigger).toHaveTextContent('1');
+      await user.click(filterTrigger);
+
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText('全部 Release')).toBeInTheDocument();
+      expect(within(dialog).getByText('仅显示最新版本')).toBeInTheDocument();
+
+      // Selecting an inbox filter applies it and closes the drawer
+      await user.click(within(dialog).getByRole('button', { name: /全部 Release/ }));
+      expect(storeState.setReleaseShowMode).toHaveBeenCalledWith('all');
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      });
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth });
+    }
   });
 });

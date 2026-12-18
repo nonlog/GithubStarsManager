@@ -24,7 +24,7 @@ const { summarizeFetchError, fetchAcrossStacks, timeoutSignalFromBudget, followR
 // 新标识符均含大写 Fetch，且 `fetch.bind(` 不匹配 outboundFetchGate 的
 // 裸调用正则（该门禁同时要求本解构行字节级原样保留）。
 const diagTap = require('./netTap');
-const { createDiagLogger } = require('./diagLogger');
+const { createDiagLogger, readLinesReverse } = require('./diagLogger');
 const { buildSystemInfo } = require('./systemInfo');
 const redact = require('./redact');
 const { setNetworkRecorder } = require('./plugins/webSearch');
@@ -307,7 +307,7 @@ function createWindow() {
           indexPath = testPath;
           break;
         }
-      } catch (error) {
+      } catch {
         // 忽略文件系统错误，继续尝试下一个路径
         continue;
       }
@@ -523,7 +523,7 @@ function getFetchDispatcher() {
     try {
       return new ProxyAgent(proxyUrl);
     } catch (err) {
-      throw new Error(`Failed to initialize configured proxy agent: ${err instanceof Error ? err.message : String(err)}`);
+      throw new Error(`Failed to initialize configured proxy agent: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
     }
   }
   const envProxy = process.env.HTTPS_PROXY || process.env.https_proxy || process.env.ALL_PROXY || process.env.all_proxy;
@@ -531,7 +531,7 @@ function getFetchDispatcher() {
     try {
       return new ProxyAgent(envProxy);
     } catch (err) {
-      throw new Error(`Failed to initialize environment proxy agent: ${err instanceof Error ? err.message : String(err)}`);
+      throw new Error(`Failed to initialize environment proxy agent: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
     }
   }
   return undefined;
@@ -1314,7 +1314,9 @@ ipcMain.handle('deep-link:notifyResult', (_event, payload) => {
     if (!rawTitle.trim() && !rawBody.trim()) {
       return { success: true };
     }
+    // eslint-disable-next-line no-control-regex -- intentionally strip ASCII control characters from notification text
     const title = rawTitle.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 120) || 'GitHub Stars Manager';
+    // eslint-disable-next-line no-control-regex -- intentionally strip ASCII control characters from notification text
     const body = rawBody.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 300);
     const notification = new Notification({ title, body });
     notification.on('click', () => {
@@ -1350,7 +1352,7 @@ const mcpServer = createMcpLocalServer(() => ({
 }));
 
 /** Desktop MCP must only bind loopback. */
-function normalizeMcpHost(_rawHost) {
+function normalizeMcpHost() {
   return '127.0.0.1';
 }
 
@@ -1425,6 +1427,7 @@ const pluginHostOperations = {
     // 插件只提供建议名：去掉路径分隔与控制字符，扩展名缺失时补 .png。
     // 最终落盘位置仍由用户在原生对话框中确认，与 Release Asset 下载一致。
     const suggested = path.basename(typeof fileName === 'string' ? fileName : '')
+      // eslint-disable-next-line no-control-regex -- intentionally strip ASCII control characters from filenames
       .replace(/[\x00-\x1f<>:"/\\|?*]/g, '_');
     const safeName = suggested && suggested !== '.' ? suggested : 'plugin-export';
     const defaultPath = path.extname(safeName) ? safeName : `${safeName}.png`;
@@ -1605,8 +1608,11 @@ ipcMain.handle('diagnostics:read', async (_event, options) => {
     const limit = Number.isFinite(options?.limit)
       ? Math.min(Math.max(Math.trunc(options.limit), 1), 5000)
       : 2000;
-    const main = await diagLog.readTail({ since, sources: ['main'], limit });
-    return { success: true, main, plugins: readPluginLogTails({ limit }) };
+    const [main, plugins] = await Promise.all([
+      diagLog.readTail({ since, sources: ['main'], limit }),
+      readPluginLogTails({ limit }),
+    ]);
+    return { success: true, main, plugins };
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : String(error), main: [], plugins: [] };
   }
@@ -1615,20 +1621,23 @@ ipcMain.handle('diagnostics:read', async (_event, options) => {
 ipcMain.handle('diagnostics:exportBundle', async (_event, payload) => exportDiagnosticsBundle(payload));
 
 /** Read the tail of every plugin's own JSONL log (<userData>/plugin-logs). */
-function readPluginLogTails({ limit = 1000 } = {}) {
+async function readPluginLogTails({ limit = 1000 } = {}) {
   const logsRoot = path.join(app.getPath('userData'), 'plugin-logs');
   const result = [];
   try {
-    const names = fs.readdirSync(logsRoot)
+    const names = (await fs.promises.readdir(logsRoot))
       .filter((name) => name.endsWith('.log'))
       .sort()
       .slice(0, 100);
     for (const name of names) {
       const pluginId = name.slice(0, -4);
-      let content = '';
-      try { content = fs.readFileSync(path.join(logsRoot, name), 'utf8'); } catch { continue; }
-      const lines = content.split('\n').filter(Boolean).slice(-200);
-      for (const line of lines) {
+      const rawLines = [];
+      await readLinesReverse(path.join(logsRoot, name), (line) => {
+        rawLines.push(line);
+        return rawLines.length < 200;
+      }, { fsImpl: fs });
+      rawLines.reverse();
+      for (const line of rawLines) {
         try {
           const parsed = JSON.parse(line);
           result.push({
@@ -1740,7 +1749,10 @@ async function exportDiagnosticsBundle(payload = {}) {
       && typeof e === 'object'
       && (!since || (typeof e.timestamp === 'string' && e.timestamp >= since))
     )) : []).slice(-max);
-    const mainLogs = await diagLog.readTail({ since, limit: 2000 });
+    const [mainLogs, pluginLogs] = await Promise.all([
+      diagLog.readTail({ since, limit: 2000 }),
+      readPluginLogTails({ limit: 1500 }),
+    ]);
     const bundle = fitBundleSize({
       format: 'github-stars-manager-logs-v2',
       exportDate: new Date().toISOString(),
@@ -1763,7 +1775,7 @@ async function exportDiagnosticsBundle(payload = {}) {
       sources: {
         main: mainLogs,
         network: redactExportedEntries(capEntries(payload.networkEntries, 1000)),
-        plugins: capEntries(readPluginLogTails({ limit: 1500 }), 1500),
+        plugins: capEntries(pluginLogs, 1500),
       },
     }, 5 * 1024 * 1024);
     if (!bundle) {
@@ -2045,9 +2057,9 @@ app.on('will-quit', () => {
   destroyTray();
   void mcpServer.stop();
   pluginManager?.shutdown();
-  // Synchronous final drain: journal writes are appendFileSync, so this
-  // completes instantly with nothing left in flight — the quit path stays
-  // free of async waiting (and of the hang risks that come with it).
+  // Synchronous final drain: flushes pending aggregation windows and any
+  // queued async writes via appendFileSync so the quit path never loses tail
+  // logs or hangs on async I/O.
   try {
     diagLog.flushSync();
   } catch { /* quit must never be blocked by diagnostics */ }

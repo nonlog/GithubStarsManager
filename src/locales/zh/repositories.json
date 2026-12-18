@@ -192,7 +192,17 @@
     "try-different-keywords-use-ai-search-for-semanti": "尝试使用不同的关键词、使用AI搜索进行语义匹配，或检查拼写。",
     "click-sync-to-load-your-starred-repositories": "点击同步加载您的星标仓库。",
     "switch-to-another-category-or-sync-to-load-more": "切换到其他分类，或使用同步加载更多仓库。",
-    "clear-all-filters": "清除全部筛选"
+    "clear-all-filters": "清除全部筛选",
+    "load-your-starred-repositories": "加载你的星标仓库",
+    "sync-stars-empty-description": "同步你的 GitHub 星标，即可整理分类、使用 AI 搜索并追踪版本发布。",
+    "sync-starred-repositories": "同步星标仓库",
+    "syncing-starred-repositories": "正在同步星标仓库…",
+    "sync-scope-label": "同步范围：{{scope}}",
+    "sync-scope-stars-only": "仅星标仓库",
+    "sync-scope-stars-and-lists": "星标仓库与 GitHub Lists",
+    "change-scope": "更改范围",
+    "foreground-keep-tab-open-hint": "前台运行中 — 请保持此标签页打开且设备不休眠",
+    "clear-search-and-filters": "清除搜索和筛选"
   },
   "useBulkRepositoryActions": {
     "unstar-confirmation": "取消Star确认",
@@ -234,7 +244,8 @@
     "ai-analysis-stopped-success-successcount-failed": "AI分析已停止！成功: {{successCount}}, 失败: {{failedCount}}",
     "ai-analysis-completed-success-successcount-faile": "AI分析完成！成功: {{successCount}}, 失败: {{failedCount}} (平均响应: {{v3}}ms)",
     "bulk-ai-analysis-failed": "批量AI分析失败",
-    "ai-analysis-failed-please-check-ai-configuration": "AI分析失败，请检查AI配置和网络连接。"
+    "ai-analysis-failed-please-check-ai-configuration": "AI分析失败，请检查AI配置和网络连接。",
+    "foreground-execution-warning": "提示：分析任务在浏览器前台运行，关闭标签页、切换应用或设备休眠都会导致任务中断。已分析完成的仓库会逐步保存，后续可通过「分析未分析的」继续。"
   },
   "useRepositoryCardActions": {
     "github-token-not-found-please-login-again": "GitHub token 未找到，请重新登录。",
@@ -282,7 +293,13 @@
     "sync-failed-please-check-your-network-connection": "同步失败，请检查网络连接或稍后重试。",
     "list-sync-new-categories_one": "（新建 {{count}} 个分类）",
     "list-sync-new-categories_other": "（新建 {{count}} 个分类）",
-    "list-sync-complete": "已同步 {{lists}} 个 list（新建 {{newCount}} 个分类）。"
+    "list-sync-complete": "已同步 {{lists}} 个 list（新建 {{newCount}} 个分类）。",
+    "vector-fallback-unavailable": "向量搜索不可用，已切换为关键词搜索结果。",
+    "vector-fallback-embedding-failed": "向量搜索不可用（向量模型请求失败），已切换为关键词搜索结果。",
+    "vector-fallback-dense-failed": "向量搜索不可用（向量索引查询失败），已切换为关键词搜索结果。",
+    "vector-fallback-no-matches": "向量搜索未找到语义匹配，已切换为关键词搜索结果。",
+    "search-unexpected-error": "搜索遇到意外错误，请重试。",
+    "retry": "重试"
   },
   "repositoryHealthPanel": {
     "activity": "活跃度",

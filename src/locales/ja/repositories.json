@@ -192,7 +192,17 @@
     "try-different-keywords-use-ai-search-for-semanti": "別のキーワードを使用したり、AI 検索を使用してセマンティック マッチングを行ったり、スペルをチェックしたりしてみてください。",
     "click-sync-to-load-your-starred-repositories": "「同期」をクリックして、スター付きリポジトリをロードします。",
     "switch-to-another-category-or-sync-to-load-more": "他のカテゴリに切り替えるか、同期を使用してさらに多くのウェアハウスを読み込みます。",
-    "clear-all-filters": "すべてのフィルターをクリア"
+    "clear-all-filters": "すべてのフィルターをクリア",
+    "load-your-starred-repositories": "スター済みリポジトリを読み込む",
+    "sync-stars-empty-description": "GitHub のスターを同期して、カテゴリ整理・AI 検索・リリース追跡を始めましょう。",
+    "sync-starred-repositories": "スター済みリポジトリを同期",
+    "syncing-starred-repositories": "スター済みリポジトリを同期中…",
+    "sync-scope-label": "同期範囲: {{scope}}",
+    "sync-scope-stars-only": "スター済みリポジトリのみ",
+    "sync-scope-stars-and-lists": "スター済みリポジトリと GitHub Lists",
+    "change-scope": "範囲を変更",
+    "foreground-keep-tab-open-hint": "フォアグラウンド実行中 — タブを開いたままスリープを防いでください",
+    "clear-search-and-filters": "検索とフィルターをクリア"
   },
   "useBulkRepositoryActions": {
     "unstar-confirmation": "スター確認をキャンセルする",
@@ -234,7 +244,8 @@
     "ai-analysis-stopped-success-successcount-failed": "AI解析が停止しました！成功: {{successCount}}、失敗: {{failedCount}}",
     "ai-analysis-completed-success-successcount-faile": "AI解析完了！成功: {{successCount}}、失敗: {{failedCount}} (平均応答: {{v3}} ミリ秒)",
     "bulk-ai-analysis-failed": "バッチ AI 分析が失敗しました",
-    "ai-analysis-failed-please-check-ai-configuration": "AI 分析に失敗しました。AI の構成とネットワーク接続を確認してください。"
+    "ai-analysis-failed-please-check-ai-configuration": "AI 分析に失敗しました。AI の構成とネットワーク接続を確認してください。",
+    "foreground-execution-warning": "注意：分析はブラウザのフォアグラウンドで実行されます。タブを閉じる、別アプリへ切り替える、または端末がスリープすると中断されます。完了したリポジトリは順次保存されるため、後で「未分析の分析」から再開できます。"
   },
   "useRepositoryCardActions": {
     "github-token-not-found-please-login-again": "GitHub トークンが見つかりません。再度ログインしてください。",
@@ -282,7 +293,13 @@
     "sync-failed-please-check-your-network-connection": "同期に失敗しました。ネットワーク接続を確認するか、後でもう一度試してください。",
     "list-sync-new-categories_one": "（{{count}} 個の分類を新規作成）",
     "list-sync-new-categories_other": "（{{count}} 個の分類を新規作成）",
-    "list-sync-complete": "{{lists}} 個の list を同期しました（{{newCount}} 個の分類を新規作成）。"
+    "list-sync-complete": "{{lists}} 個の list を同期しました（{{newCount}} 個の分類を新規作成）。",
+    "vector-fallback-unavailable": "ベクトル検索を利用できないため、キーワード検索の結果を表示しています。",
+    "vector-fallback-embedding-failed": "ベクトル検索を利用できません（埋め込みサービスエラー）。キーワード検索の結果を表示しています。",
+    "vector-fallback-dense-failed": "ベクトル検索を利用できません（ベクトルインデックスエラー）。キーワード検索の結果を表示しています。",
+    "vector-fallback-no-matches": "ベクトル検索で意味的な一致が見つからなかったため、キーワード検索の結果を表示しています。",
+    "search-unexpected-error": "予期しないエラーにより検索に失敗しました。もう一度お試しください。",
+    "retry": "再試行"
   },
   "repositoryHealthPanel": {
     "activity": "アクティビティ",

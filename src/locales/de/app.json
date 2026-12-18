@@ -228,6 +228,7 @@
   "header": {
     "menu": "Speisekarte",
     "toggle-theme": "Thema wechseln",
+    "theme-cycle": "Design: {{current}} (klicken zum Wechseln zu {{next}})",
     "logout-confirmation": "Abmeldebestätigung",
     "logout": "Abmelden",
     "logout-only-clears-credentials-repositories-ai-a": "Nach der Abmeldung werden nur die Anmeldedaten gelöscht. Lokale Daten wie Lager, KI-Analyse und Klassifizierung bleiben erhalten; Es wird automatisch vererbt, wenn Sie das Token ändern und sich erneut mit demselben GitHub-Konto anmelden. Um alle Daten vollständig zu löschen, gehen Sie zu „Einstellungen → Datenverwaltung“.",
@@ -365,7 +366,15 @@
     "show-only-repositories-pushed-within-the-last-12": "Nur Repositories mit Push in den letzten 12 Monaten anzeigen",
     "pushed-in-12-months": "Push in 12 Monaten",
     "show-only-repositories-without-a-declared-licens": "Nur Repositories ohne deklarierte Lizenz anzeigen",
-    "no-declared-license": "Keine deklarierte Lizenz"
+    "no-declared-license": "Keine deklarierte Lizenz",
+    "retry-search": "Erneut versuchen",
+    "ai-settings": "KI-Einstellungen",
+    "dismiss-search-notice": "Hinweis schließen",
+    "show-all-count": "Alle anzeigen ({{count}})",
+    "show-less": "Weniger anzeigen",
+    "filter-languages-placeholder": "Sprachen filtern…",
+    "filter-tags-placeholder": "Tags filtern…",
+    "no-matching-facets": "Keine passenden Optionen"
   },
   "searchDemo": {
     "search-feature-upgrade": "Upgrade der Suchfunktion",
@@ -442,7 +451,18 @@
     "settings": "aufstellen",
     "close-settings": "Einstellungen schließen",
     "settings-tabs": "Tabs einrichten",
-    "preferences-label": "Einstellungen"
+    "preferences-label": "Einstellungen",
+    "ai-search": "KI & Suche",
+    "sync-data": "Sync & Daten",
+    "workspace": "Arbeitsbereich",
+    "diagnostics": "Diagnose",
+    "extensions": "Erweiterungen",
+    "search-placeholder": "Einstellungen durchsuchen...",
+    "search-settings": "Einstellungen durchsuchen",
+    "clear-search": "Suche löschen",
+    "search-results": "Suchergebnisse",
+    "no-search-results": "Keine passenden Einstellungen",
+    "select-section": "Einstellungsbereich wählen"
   },
   "similarViewBanner": {
     "viewing-similar-repositories-of": "Anzeigen",
@@ -481,12 +501,13 @@
     "sorted-by-default-rules": "Nach Standardregeln sortieren"
   },
   "syncModeChoiceModal": {
-    "choose-sync-scope": "Wählen Sie den Synchronisierungsbereich aus",
-    "what-should-be-synced-you-can-change-this-anytim": "Welche Daten möchten Sie synchronisieren? Diese Auswahl kann jederzeit in den Einstellungen umgeschaltet werden.",
-    "starred-repos-only": "Synchronisieren Sie nur Star-Repositories",
-    "sync-all-your-starred-repositories-default-same": "Synchronisieren Sie alle Ihre markierten Repositorys (Standard, konsistent mit dem vorherigen Verhalten).",
-    "starred-repos-lists": "Star Warehouse und Liste synchronisieren",
-    "also-fetch-your-lists-and-categorize-by-tags-unl": "Zusätzlich zu den markierten Lagern werden Ihre Listen (markierte Listen) auch nach Tags abgerufen und kategorisiert; Lager mit entsperrten Kategorien werden automatisch gesperrt."
+    "choose-sync-scope": "Synchronisierungsumfang wählen",
+    "what-should-be-synced-you-can-change-this-anytim": "Wähle aus, was zum Start aus GitHub importiert werden soll. Du kannst dies jederzeit in den Einstellungen ändern.",
+    "starred-repos-only": "Nur mit Stern markierte Repositories",
+    "sync-all-your-starred-repositories-default-same": "Alle deine auf GitHub mit Stern markierten Repositories importieren.",
+    "starred-repos-lists": "Markierte Repositories und GitHub Lists",
+    "also-fetch-your-lists-and-categorize-by-tags-unl": "Deine markierten Repositories zusammen mit deinen GitHub Lists als Kategorien und Tags importieren.",
+    "close": "Schließen"
   },
   "updateChecker": {
     "you-are-already-using-the-latest-version": "Es ist derzeit die neueste Version!",
@@ -916,7 +937,22 @@
     "delete-release-summary-cache": "Cache für KI-Release-Zusammenfassungen löschen",
     "release-summary-cache-deleted": "Cache für KI-Release-Zusammenfassungen gelöscht",
     "delete-release-summary-cache-confirm": "Dadurch werden alle lokal zwischengespeicherten KI-Release-Zusammenfassungen gelöscht. Bei erneuter Anforderung werden sie neu generiert.",
-    "release-summary-cache-storage": "Cache für KI-Release-Zusammenfassungen"
+    "release-summary-cache-storage": "Cache für KI-Release-Zusammenfassungen",
+    "subsections-label": "Bereiche der Datenverwaltung",
+    "subtab-backup": "Sicherung & Export",
+    "subtab-cache": "Cache bereinigen",
+    "subtab-storage": "Feeds & Speicher",
+    "subtab-reset": "Vollständig zurücksetzen",
+    "no-cleanup-needed": "Alles ist sauber. Keine überflüssigen Cache-Einträge gefunden.",
+    "cache-storage-section": "Cache-Speicher",
+    "cleanup-old-releases-label": "Veraltete Release-Einträge",
+    "cleanup-old-releases-desc": "Release-Einträge, die seit über 90 Tagen unverändert sind",
+    "cleanup-discovery-cache-label": "Entdecken-Seiten-Cache",
+    "cleanup-discovery-cache-desc": "Zwischengespeicherte Repositories aus Entdecken, sicher zu löschen",
+    "cleanup-unanalyzed-repos-label": "Unanalysierte Repositories",
+    "cleanup-unanalyzed-repos-desc": "Repositories, die noch nicht per KI analysiert wurden",
+    "cleanup-read-releases-label": "Gelesen-Markierungen für Releases",
+    "cleanup-read-releases-desc": "Gelesen-Markierungen nicht mehr vorhandener Releases, sicher zu löschen"
   },
   "diagnosticLogsPanel": {
     "level": "Ebene",

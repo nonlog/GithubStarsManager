@@ -4,52 +4,76 @@
 
 import { getIntlLocale } from '../i18n/format';
 import { useT } from '../i18n/useT';
+import { ErrorBoundary } from './ErrorBoundary';
 import { Input } from './ui/input';
-import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Search, X, SlidersHorizontal, CheckCircle, Bell, BellOff, Bot, Edit3, Lock, Unlock, AlertCircle, ChevronDown, RefreshCw, Clock, ArrowDown, ArrowUp, History, Archive, Link2 } from 'lucide-react';
-import { BatchStarImportDialog } from './BatchStarImportDialog';
+import React, { Suspense, useState, useEffect, useRef, useMemo } from 'react';
+import { Search, X, SlidersHorizontal, CheckCircle, Bell, BellOff, Bot, Edit3, Lock, Unlock, AlertCircle, AlertTriangle, ChevronDown, RefreshCw, Clock, ArrowDown, ArrowUp, History, Archive, Link2, MoreHorizontal, LayoutGrid, List } from 'lucide-react';
+import type { MobileRepositoryAnalysisActions } from './RepositoryList';
+import { useIsMobile } from '../hooks/useIsMobile';
 import { getPlatformDisplayName, getPlatformIcon } from './platformMeta';
 import { useAppStore, getAllCategories } from '../store/useAppStore';
 import { scopedKey } from '../services/profileStorage';
 import { useShallow } from 'zustand/react/shallow';
 import { useSearchShortcuts } from '../hooks/useSearchShortcuts';
+import { NAVIGATE_SETTINGS_TAB_EVENT, PENDING_SETTINGS_TAB_KEY } from '../hooks/useWebHashRouting';
 import { useSearchActions } from '../features/repositories/hooks/useSearchActions';
 import { useDialog } from '../hooks/useDialog';
 import { isRepoCustomized } from '../utils/repoUtils';
-import { applyRepoFilters, hasActiveSearchFilters, performBasicTextSearch as basicTextSearch } from '../utils/repoSearch';
+import { applyRepoFilters, buildLanguageFacets, buildTagFacets, countActiveFilters, createResetSearchFilters, hasActiveSearchFilters, performBasicTextSearch as basicTextSearch, SEARCH_FILTERS_RESET_EVENT } from '../utils/repoSearch';
+import { SearchFacetGroup } from './SearchFacetGroup';
 import { buildActiveReleaseSourceIndex, isRepositoryTrackedInIndex } from '../utils/releaseSources';
 import { NO_LICENSE_SENTINEL, normalizeLicense } from '../utils/licenseFilter';
 import { NumberInput } from './ui/NumberInput';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './ui/tooltip';
+import { Alert } from './ui/alert';
 import { Button } from './ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from './ui/dropdown-menu';
+
+const LazyBatchStarImportDialog = React.lazy(() =>
+  import('./BatchStarImportDialog').then((module) => ({ default: module.BatchStarImportDialog }))
+);
 
 type SortBy = 'stars' | 'updated' | 'name' | 'starred' | 'created';
 
 // 标签走 i18n key（searchBar.sort-<value>），这里只保留顺序。created 是本仓库新增的排序。
 const sortOptions: SortBy[] = ['stars', 'updated', 'name', 'starred', 'created'];
 
+const EMPTY_STATUS_STATS = Object.freeze({
+  analyzed: 0,      // 已AI分析（成功）
+  notAnalyzed: 0,   // 未AI分析
+  failed: 0,        // 分析失败
+  subscribed: 0,    // 已订阅Release
+  notSubscribed: 0, // 未订阅Release
+  edited: 0,        // 已编辑
+  notEdited: 0,     // 未编辑
+  locked: 0,        // 分类已锁定
+  notLocked: 0,     // 分类未锁定
+});
+
 interface SortByDropdownProps {
   value: SortBy;
   onChange: (value: SortBy) => void;
+  triggerClassName?: string;
 }
 
-const SortByDropdown: React.FC<SortByDropdownProps> = ({ value, onChange }) => {
+const SortByDropdown: React.FC<SortByDropdownProps> = ({ value, onChange, triggerClassName }) => {
   const t = useT('app');
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="ghost" size="md" className="h-control rounded-md gap-1.5 border border-default bg-sunken px-2.5 hover:border-alpha-strong">
-          <span>{t(`searchBar.sort-${value}`)}</span>
-          <ChevronDown className="size-3.5 text-tertiary" />
+        <Button type="button" variant="ghost" size="md" className={`h-control rounded-md gap-1.5 border border-default bg-sunken px-2.5 hover:border-alpha-strong ${triggerClassName ?? ''}`}>
+          <span className="truncate">{t(`searchBar.sort-${value}`)}</span>
+          <ChevronDown className="size-3.5 shrink-0 text-tertiary" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-48">
@@ -69,7 +93,26 @@ const SortByDropdown: React.FC<SortByDropdownProps> = ({ value, onChange }) => {
   );
 };
 
-export const SearchBar: React.FC = () => {
+export interface SearchBarProps {
+  onOpenMobileDrawer?: () => void;
+  isMobileDrawerOpen?: boolean;
+  activeCategoryLabel?: string;
+  hasActiveCategoryFilter?: boolean;
+  showAISummary?: boolean;
+  onShowAISummaryChange?: (value: boolean) => void;
+  mobileAnalysisActions?: MobileRepositoryAnalysisActions;
+}
+
+export const SearchBar: React.FC<SearchBarProps> = ({
+  onOpenMobileDrawer,
+  isMobileDrawerOpen = false,
+  activeCategoryLabel,
+  hasActiveCategoryFilter = false,
+  showAISummary = true,
+  onShowAISummaryChange,
+  mobileAnalysisActions,
+}) => {
+  const isMobile = useIsMobile();
   const [batchStarOpen, setBatchStarOpen] = useState(false);
   const repositoryT = useT('repositories');
   const {
@@ -79,6 +122,7 @@ export const SearchBar: React.FC = () => {
     releaseSourceSettings,
     activeAIConfig,
     language,
+    setCurrentView,
     setSearchFilters,
     setSearchResults,
     customCategories,
@@ -86,6 +130,8 @@ export const SearchBar: React.FC = () => {
     defaultCategoryOverrides,
     lastSync,
     isSyncingStars,
+    repositoryViewMode,
+    setRepositoryViewMode,
   } = useAppStore(useShallow((state) => ({
     searchFilters: state.searchFilters,
     repositories: state.repositories,
@@ -93,6 +139,7 @@ export const SearchBar: React.FC = () => {
     releaseSourceSettings: state.releaseSourceSettings,
     activeAIConfig: state.activeAIConfig,
     language: state.language,
+    setCurrentView: state.setCurrentView,
     setSearchFilters: state.setSearchFilters,
     setSearchResults: state.setSearchResults,
     customCategories: state.customCategories,
@@ -100,6 +147,8 @@ export const SearchBar: React.FC = () => {
     defaultCategoryOverrides: state.defaultCategoryOverrides,
     lastSync: state.lastSync,
     isSyncingStars: state.isSyncingStars,
+    repositoryViewMode: state.repositoryViewMode ?? 'grid',
+    setRepositoryViewMode: state.setRepositoryViewMode,
   })));
 
   const { confirm } = useDialog();
@@ -108,6 +157,8 @@ export const SearchBar: React.FC = () => {
   const {
     isSearching,
     searchPhase,
+    searchOutcome,
+    clearSearchOutcome,
     vectorScoreMapRef,
     skipNextTextSearchRef,
     aiSearch,
@@ -117,24 +168,45 @@ export const SearchBar: React.FC = () => {
   const [showFilters, setShowFilters] = useState(false);
   const [searchQuery, setSearchQuery] = useState(searchFilters.query);
   const previousStoredQueryRef = useRef(searchFilters.query);
-  const [availableLanguages, setAvailableLanguages] = useState<string[]>([]);
-  const [availableTags, setAvailableTags] = useState<string[]>([]);
-  const [availablePlatforms, setAvailablePlatforms] = useState<string[]>([]);
-  const [availableLicenses, setAvailableLicenses] = useState<string[]>([]);
   const [isRealTimeSearch, setIsRealTimeSearch] = useState(false);
   const [isComposing, setIsComposing] = useState(false);
 
-  // External actions such as Quick Access clear the committed query without
-  // touching the local input. Only mirror real store changes so active typing
-  // remains local until Enter or real-time search commits it.
+  // External actions such as Quick Access or RepositoryList's empty-state reset
+  // clear the committed query without touching the local input. Always clear
+  // the visible input when searchFilters.query resets to empty, while keeping
+  // active typing protected from stale non-empty async query updates.
   useEffect(() => {
     if (searchFilters.query === previousStoredQueryRef.current) return;
     const previousStoredQuery = previousStoredQueryRef.current;
     previousStoredQueryRef.current = searchFilters.query;
+    if (searchFilters.query === '') {
+      setSearchQuery('');
+      setIsRealTimeSearch(false);
+      clearSearchOutcome();
+      return;
+    }
     // 输入框已有未提交修改时不回写：异步到达的旧查询不得覆盖正在输入的内容
     if (searchQuery !== previousStoredQuery) return;
     setSearchQuery(searchFilters.query);
-  }, [searchFilters.query, searchQuery]);
+    if (!searchFilters.query.trim()) {
+      clearSearchOutcome();
+    }
+  }, [searchFilters.query, searchQuery, clearSearchOutcome]);
+
+  // Also clear local uncommitted real-time input when an external reset event fires
+  // (e.g., RepositoryList empty-state reset while searchFilters.query was already '').
+  useEffect(() => {
+    const handleExternalReset = () => {
+      previousStoredQueryRef.current = '';
+      setSearchQuery('');
+      setIsRealTimeSearch(false);
+      clearSearchOutcome();
+    };
+    window.addEventListener(SEARCH_FILTERS_RESET_EVENT, handleExternalReset);
+    return () => {
+      window.removeEventListener(SEARCH_FILTERS_RESET_EVENT, handleExternalReset);
+    };
+  }, [clearSearchOutcome]);
 
   const openGlobalChatHistory = () => {
     window.dispatchEvent(new CustomEvent('gsm:open-global-chat-history'));
@@ -146,21 +218,15 @@ export const SearchBar: React.FC = () => {
   );
   
   const statusStats = useMemo(() => {
+    if (!showFilters || repositories.length === 0) {
+      return EMPTY_STATUS_STATS;
+    }
+
     const releaseSourceIndex = buildActiveReleaseSourceIndex({
       releaseSubscriptions,
       releaseSourceSettings,
     });
-    const stats = {
-      analyzed: 0,      // 已AI分析（成功）
-      notAnalyzed: 0,   // 未AI分析
-      failed: 0,        // 分析失败
-      subscribed: 0,    // 已订阅Release
-      notSubscribed: 0, // 未订阅Release
-      edited: 0,        // 已编辑
-      notEdited: 0,     // 未编辑
-      locked: 0,        // 分类已锁定
-      notLocked: 0,     // 分类未锁定
-    };
+    const stats = { ...EMPTY_STATUS_STATS };
     
     repositories.forEach(repo => {
       // AI分析状态统计
@@ -196,10 +262,9 @@ export const SearchBar: React.FC = () => {
     });
     
     return stats;
-  }, [repositories, releaseSubscriptions, releaseSourceSettings, allCategories]);
+  }, [showFilters, repositories, releaseSubscriptions, releaseSourceSettings, allCategories]);
   const [searchHistory, setSearchHistory] = useState<string[]>([]);
   const [showSearchHistory, setShowSearchHistory] = useState(false);
-  const [searchSuggestions, setSearchSuggestions] = useState<string[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchDropdownRef = useRef<HTMLDivElement>(null);
@@ -208,36 +273,33 @@ export const SearchBar: React.FC = () => {
   const filterChipInactiveClass = 'bg-fill-hover text-secondary hover:bg-fill-pressed hover:text-foreground';
   const filterTagBaseClass = filterChipBaseClass;
 
-  useEffect(() => {
-    // Extract unique languages, tags, and platforms from repositories
-    const languages = [...new Set(repositories.map(r => r.language).filter(Boolean))] as string[];
-    // 标签包含AI标签、GitHub topics和用户自定义标签
-    const tags = [...new Set([
-      ...repositories.flatMap(r => r.ai_tags || []),
-      ...repositories.flatMap(r => r.topics || []),
-      ...repositories.flatMap(r => r.custom_tags || [])
-    ])];
-    const platforms = [...new Set(repositories.flatMap(r => r.ai_platforms || []))] as string[];
-    // 开源许可：归一化为 SPDX id 或 NO_LICENSE_SENTINEL，排序并把「无」项放最后
-    const licenses = [...new Set(repositories.map(r => normalizeLicense(r.license)))].sort((a, b) => {
+  const availableLanguages = useMemo(() => buildLanguageFacets(repositories), [repositories]);
+  const availableTags = useMemo(() => buildTagFacets(repositories), [repositories]);
+  const availablePlatforms = useMemo(
+    () => [...new Set(repositories.flatMap(r => r.ai_platforms || []))] as string[],
+    [repositories]
+  );
+  // 开源许可：归一化为 SPDX id 或 NO_LICENSE_SENTINEL，排序并把「无」项放最后
+  const availableLicenses = useMemo(
+    () => [...new Set(repositories.map(r => normalizeLicense(r.license)))].sort((a, b) => {
       if (a === NO_LICENSE_SENTINEL) return 1;
       if (b === NO_LICENSE_SENTINEL) return -1;
       return a.localeCompare(b);
-    });
+    }),
+    [repositories]
+  );
 
-    setAvailableLanguages(languages);
-    setAvailableTags(tags);
-    setAvailablePlatforms(platforms);
-    setAvailableLicenses(licenses);
-
-    // Generate search suggestions from available data
+  // Generate search suggestions from top frequency-sorted facets
+  const searchSuggestions = useMemo(() => {
     const suggestions = [
-      ...languages.slice(0, 5),
-      ...tags.slice(0, 10),
-      ...platforms.slice(0, 5)
+      ...availableLanguages.slice(0, 5).map(item => item.value),
+      ...availableTags.slice(0, 10).map(item => item.value),
+      ...availablePlatforms.slice(0, 5),
     ].filter(Boolean);
-    setSearchSuggestions([...new Set(suggestions)]);
+    return [...new Set(suggestions)];
+  }, [availableLanguages, availableTags, availablePlatforms]);
 
+  useEffect(() => {
     // Load search history from localStorage
     const savedHistory = localStorage.getItem(scopedKey('github-stars-search-history'));
     if (savedHistory) {
@@ -468,15 +530,41 @@ export const SearchBar: React.FC = () => {
     await aiSearch(searchQuery, applyFilters);
   };
 
+  const handleRetryAISearch = async () => {
+    const activeQuery = searchQuery.trim() || searchFilters.query.trim();
+    if (!activeQuery) return;
+
+    setIsRealTimeSearch(false);
+    setShowSearchHistory(false);
+    setShowSuggestions(false);
+    await aiSearch(activeQuery, applyFilters);
+  };
+
+  const handleNavigateToAISettings = () => {
+    const targetTab = searchOutcome?.status === 'fallback' ? 'vectorSearch' : 'ai';
+    try {
+      sessionStorage.setItem(PENDING_SETTINGS_TAB_KEY, targetTab);
+    } catch {
+      // Ignore storage restrictions and still attempt view + event navigation.
+    }
+    setCurrentView?.('settings');
+    window.dispatchEvent(new CustomEvent(NAVIGATE_SETTINGS_TAB_EVENT, { detail: { tab: targetTab } }));
+  };
+
   const handleClearSearch = () => {
     setSearchQuery('');
     setIsRealTimeSearch(false);
+    clearSearchOutcome();
     setSearchFilters({ query: '' });
   };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value;
     setSearchQuery(value);
+
+    if (searchOutcome) {
+      clearSearchOutcome();
+    }
 
     if (!value.trim() && searchFilters.query) {
       setSearchFilters({ query: '' });
@@ -532,6 +620,7 @@ export const SearchBar: React.FC = () => {
   const handleHistoryItemClick = (historyQuery: string) => {
     setSearchQuery(historyQuery);
     setIsRealTimeSearch(false);
+    clearSearchOutcome();
     setSearchFilters({ query: historyQuery });
     setShowSearchHistory(false);
 
@@ -545,6 +634,7 @@ export const SearchBar: React.FC = () => {
   const handleSuggestionClick = (suggestion: string) => {
     setSearchQuery(suggestion);
     setIsRealTimeSearch(true);
+    clearSearchOutcome();
     setShowSuggestions(false);
   };
 
@@ -641,42 +731,29 @@ export const SearchBar: React.FC = () => {
   const clearFilters = () => {
     setSearchQuery('');
     setIsRealTimeSearch(false);
-    setSearchFilters({
-      query: '',
-      tags: [],
-      languages: [],
-      platforms: [],
-      licenses: [],
-      sortBy: 'stars',
-      sortOrder: 'desc',
-      minStars: undefined,
-      maxStars: undefined,
-      isAnalyzed: undefined,
-      isSubscribed: undefined,
-      isEdited: undefined,
-      isCategoryLocked: undefined,
-      analysisFailed: undefined,
-      healthArchived: undefined,
-      healthRecentActivity: undefined,
-      healthHasLicense: undefined,
-    });
+    clearSearchOutcome();
+    setSearchFilters(createResetSearchFilters());
   };
 
-  const activeFiltersCount =
-    searchFilters.languages.length +
-    searchFilters.tags.length +
-    searchFilters.platforms.length +
-    (searchFilters.licenses?.length ?? 0) +
-    (searchFilters.minStars !== undefined ? 1 : 0) +
-    (searchFilters.maxStars !== undefined ? 1 : 0) +
-    (searchFilters.isAnalyzed !== undefined ? 1 : 0) +
-    (searchFilters.isSubscribed !== undefined ? 1 : 0) +
-    (searchFilters.isEdited !== undefined ? 1 : 0) +
-    (searchFilters.isCategoryLocked !== undefined ? 1 : 0) +
-    (searchFilters.analysisFailed !== undefined ? 1 : 0) +
-    (searchFilters.healthArchived !== undefined ? 1 : 0) +
-    (searchFilters.healthRecentActivity !== undefined ? 1 : 0) +
-    (searchFilters.healthHasLicense !== undefined ? 1 : 0);
+  const activeFiltersCount = countActiveFilters(searchFilters);
+
+  const showAnalyzedChip = (statusStats.analyzed > 0 || searchFilters.isAnalyzed === true) && searchFilters.analysisFailed !== true;
+  const showNotAnalyzedChip = statusStats.notAnalyzed > 0;
+  const showFailedChip = (statusStats.failed > 0 || searchFilters.analysisFailed === true) && searchFilters.isAnalyzed !== true;
+  const showSubscribedChip = statusStats.subscribed > 0 || searchFilters.isSubscribed === true;
+  const showNotSubscribedChip = statusStats.notSubscribed > 0;
+  const showEditedChip = statusStats.edited > 0 || searchFilters.isEdited === true;
+  const showLockedChip = statusStats.locked > 0 || searchFilters.isCategoryLocked === true;
+  const showNotLockedChip = statusStats.notLocked > 0 || searchFilters.isCategoryLocked === false;
+  const hasVisibleStatusFilters =
+    showAnalyzedChip ||
+    showNotAnalyzedChip ||
+    showFailedChip ||
+    showSubscribedChip ||
+    showNotSubscribedChip ||
+    showEditedChip ||
+    showLockedChip ||
+    showNotLockedChip;
 
   // 平台图标与显示名统一由 platformMeta 模块提供
 
@@ -724,9 +801,374 @@ export const SearchBar: React.FC = () => {
     },
   });
 
+  const showSearchOutcomeBanner = Boolean(
+    searchOutcome
+    && (searchOutcome.status === 'fallback' || searchOutcome.status === 'error')
+    && searchOutcome.reason,
+  );
+  const isSearchOutcomeError = searchOutcome?.status === 'error';
+  const showSearchStatusIndicator = Boolean(
+    searchQuery && (isRealTimeSearch || (searchFilters.query && !showSearchOutcomeBanner)),
+  );
+
+  const searchHistoryDropdown = showSearchHistory && searchHistory.length > 0 && (
+    <div
+      id="search-history-dropdown"
+      ref={searchDropdownRef}
+      className="popover-styled motion-popover absolute left-0 right-0 top-full z-50 mt-1 max-h-60 overflow-y-auto p-1"
+    >
+      <div className="flex items-center justify-between border-b border-subtle px-2 py-1.5">
+        <span className="text-label-sm font-medium text-tertiary">
+          {t('searchBar.search-history')}
+        </span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={clearSearchHistory}
+          className="h-control-sm px-1.5 text-label-sm text-tertiary hover:text-foreground"
+        >
+          {t('searchBar.clear')}
+        </Button>
+      </div>
+      <div className="pt-1">
+        {searchHistory.map((historyQuery, index) => (
+          <Button
+            type="button"
+            variant="ghost"
+            key={index}
+            data-search-option
+            onClick={() => handleHistoryItemClick(historyQuery)}
+            onKeyDown={(e) => handleSearchOptionKeyDown(e, index)}
+            className="flex min-h-row-menu w-full items-center justify-start gap-2 rounded-md px-2 py-1 text-left text-label font-normal text-foreground hover:bg-fill-hover"
+          >
+            <Search className="size-3.5 shrink-0 text-tertiary" />
+            <span className="truncate">{historyQuery}</span>
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+
+  const searchSuggestionsDropdown = showSuggestions && (
+    <div
+      id="search-suggestions-dropdown"
+      ref={searchDropdownRef}
+      className="popover-styled motion-popover absolute left-0 right-0 top-full z-50 mt-1 max-h-60 overflow-y-auto p-1"
+    >
+      <div className="border-b border-subtle px-2 py-1.5">
+        <span className="text-label-sm font-medium text-tertiary">
+          {t('searchBar.search-suggestions')}
+        </span>
+      </div>
+      <div className="pt-1">
+        {searchSuggestions
+          .filter(suggestion =>
+            suggestion.toLowerCase().includes(searchQuery.toLowerCase()) &&
+            suggestion.toLowerCase() !== searchQuery.toLowerCase()
+          )
+          .slice(0, 5)
+          .map((suggestion, index) => (
+            <Button
+              type="button"
+              variant="ghost"
+              key={index}
+              data-search-option
+              onClick={() => handleSuggestionClick(suggestion)}
+              onKeyDown={(e) => handleSearchOptionKeyDown(e, index)}
+              className="flex min-h-row-menu w-full items-center justify-start gap-2 rounded-md px-2 py-1 text-left text-label font-normal text-foreground hover:bg-fill-hover"
+            >
+              <span className="flex size-3.5 items-center justify-center">
+                <span className="size-1.5 rounded-full bg-border-strong" />
+              </span>
+              <span className="truncate">{suggestion}</span>
+            </Button>
+          ))}
+      </div>
+    </div>
+  );
+
+  const mobileToolbar = isMobile && (
+    <div className="flex flex-col gap-1.5" data-testid="mobile-repositories-toolbar">
+      {/* Row 1: Category/Filters Drawer Trigger + Full-Width Search Input */}
+      <div className="relative z-40 flex items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="md"
+          aria-expanded={isMobileDrawerOpen}
+          aria-label={activeCategoryLabel && hasActiveCategoryFilter
+            ? `${t('categorySidebar.categories')}: ${activeCategoryLabel}`
+            : t('searchBar.filters')}
+          onClick={() => {
+            if (onOpenMobileDrawer) {
+              onOpenMobileDrawer();
+            } else {
+              setShowFilters((prev) => !prev);
+            }
+          }}
+          className={`h-9 min-h-9 shrink-0 gap-1.5 rounded-md px-2.5 text-label font-medium ${
+            hasActiveCategoryFilter || activeFiltersCount > 0
+              ? 'bg-accent-tint text-accent-text shadow-[0_0_0_1px_var(--accent-tint-strong)] hover:bg-accent-tint-strong hover:text-accent-text'
+              : 'text-secondary hover:text-foreground'
+          }`}
+        >
+          <SlidersHorizontal className="size-3.5 shrink-0" aria-hidden="true" />
+          <span className="max-w-[104px] truncate">
+            {hasActiveCategoryFilter && activeCategoryLabel
+              ? activeCategoryLabel
+              : t('searchBar.filters')}
+          </span>
+          {activeFiltersCount > 0 && (
+            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-xs bg-accent-solid px-1 text-caption text-on-accent tabular-nums">
+              {activeFiltersCount}
+            </span>
+          )}
+        </Button>
+
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-tertiary" aria-hidden="true" />
+          <Input
+            ref={searchInputRef}
+            type="text"
+            aria-label={t('searchBar.search-repositories')}
+            aria-expanded={showSearchHistory || showSuggestions}
+            aria-controls={showSearchHistory ? 'search-history-dropdown' : showSuggestions ? 'search-suggestions-dropdown' : undefined}
+            placeholder={t('searchBar.search-repositories')}
+            value={searchQuery}
+            onChange={handleInputChange}
+            onKeyDown={handleKeyDown}
+            onFocus={handleInputFocus}
+            onBlur={handleInputBlur}
+            onCompositionStart={handleCompositionStart}
+            onCompositionEnd={handleCompositionEnd}
+            className="h-9 min-h-9 w-full rounded-md pl-8 pr-8 text-label"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={handleClearSearch}
+              aria-label={t('searchBar.clear-search')}
+              title={t('searchBar.clear-search')}
+              className="motion-press absolute right-1 top-1/2 -translate-y-1/2 inline-grid size-7 place-items-center rounded-sm text-tertiary hover:bg-fill-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            >
+              <X className="size-3.5" aria-hidden="true" />
+            </button>
+          )}
+          {searchHistoryDropdown}
+          {searchSuggestionsDropdown}
+        </div>
+      </div>
+
+      {/* Row 2: Sort + Sync + More Overflow Dropdown */}
+      <div className="relative z-30 flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <SortByDropdown
+            value={searchFilters.sortBy}
+            onChange={(value) => setSearchFilters({ sortBy: value })}
+            triggerClassName="!h-9 !min-h-9 max-w-[144px]"
+          />
+          <Button
+            type="button"
+            onClick={() => setSearchFilters({
+              sortOrder: searchFilters.sortOrder === 'desc' ? 'asc' : 'desc'
+            })}
+            variant="ghost"
+            size="icon"
+            aria-label={searchFilters.sortOrder === 'desc' ? t('searchBar.sort-descending') : t('searchBar.sort-ascending')}
+            title={searchFilters.sortOrder === 'desc' ? t('searchBar.sort-descending') : t('searchBar.sort-ascending')}
+            className="size-9 min-h-9 min-w-9 shrink-0 rounded-md border border-default bg-sunken text-secondary hover:border-alpha-strong hover:text-foreground"
+          >
+            {searchFilters.sortOrder === 'desc' ? <ArrowDown className="size-3.5" aria-hidden="true" /> : <ArrowUp className="size-3.5" aria-hidden="true" />}
+          </Button>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <DropdownMenu>
+            <div className="inline-flex h-9 min-h-9 items-stretch overflow-hidden rounded-md bg-accent-solid text-on-accent shadow-elev-0">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => { void syncStars(); }}
+                disabled={isSyncingStars}
+                className="h-9 min-h-9 rounded-none border-0 bg-transparent px-2.5 text-label font-medium text-on-accent shadow-none hover:bg-white/10 hover:text-on-accent disabled:opacity-50"
+                title={t('searchBar.sync-starred-repositories')}
+              >
+                <RefreshCw className={`size-3.5 ${isSyncingStars ? 'animate-spin' : ''}`} />
+                <span className="whitespace-nowrap">{t('searchBar.sync')}</span>
+              </Button>
+              <span className="my-1.5 w-px bg-white/25" aria-hidden="true" />
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={isSyncingStars}
+                  aria-label={t('searchBar.more-sync-options')}
+                  className="group h-9 min-h-9 rounded-none border-0 bg-transparent px-1.5 text-on-accent shadow-none hover:bg-white/10 hover:text-on-accent disabled:opacity-50"
+                  title={t('searchBar.more-sync-options')}
+                >
+                  <ChevronDown className="size-3.5 transition-transform group-data-[state=open]:rotate-180" />
+                </Button>
+              </DropdownMenuTrigger>
+            </div>
+            <DropdownMenuContent align="end" className="w-64">
+              <DropdownMenuItem
+                disabled={isSyncingStars}
+                onSelect={() => { void syncStars('stars-only'); }}
+                className="justify-start"
+              >
+                <span className="whitespace-nowrap">{t('searchBar.sync-starred-repos-only')}</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={isSyncingStars}
+                onSelect={() => { void handleStarAndListSync(); }}
+                className="justify-start"
+              >
+                <span className="whitespace-nowrap">{t('searchBar.sync-starred-repos-lists')}</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label={repositoryT('repositoryCard.more-actions')}
+                title={repositoryT('repositoryCard.more-actions')}
+                className="size-9 min-h-9 min-w-9 shrink-0 rounded-md text-secondary hover:text-foreground"
+              >
+                <MoreHorizontal className="size-4" aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="max-h-[70dvh] w-60 overflow-y-auto">
+              <DropdownMenuItem
+                disabled={isSearching || !searchQuery.trim()}
+                onSelect={() => { void handleAISearch(); }}
+              >
+                <Bot className="size-4" aria-hidden="true" />
+                <span>{isSearching ? t('searchBar.ai-searching') : t('searchBar.ai-search')}</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setShowFilters((prev) => !prev)}>
+                <SlidersHorizontal className="size-4" aria-hidden="true" />
+                <span className="flex-1">{t('searchBar.filters')}</span>
+                {activeFiltersCount > 0 && (
+                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-xs bg-accent-solid px-1 text-caption text-on-accent tabular-nums">
+                    {activeFiltersCount}
+                  </span>
+                )}
+              </DropdownMenuItem>
+              {activeFiltersCount > 0 && (
+                <DropdownMenuItem onSelect={clearFilters}>
+                  <X className="size-4" aria-hidden="true" />
+                  <span>{t('searchBar.clear-all')}</span>
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem onSelect={() => setBatchStarOpen(true)}>
+                <Link2 className="size-4" aria-hidden="true" />
+                <span>{repositoryT('batchStar.title')}</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={openGlobalChatHistory}>
+                <History className="size-4" aria-hidden="true" />
+                <span>{t('searchBar.chat-history')}</span>
+              </DropdownMenuItem>
+
+              {mobileAnalysisActions && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel>
+                    {mobileAnalysisActions.isLoading
+                      ? repositoryT('repositoryList.analyzing-v1-v2', {
+                          v1: mobileAnalysisActions.progress.current,
+                          v2: mobileAnalysisActions.progress.total,
+                        })
+                      : repositoryT('repositoryList.ai-analysis')}
+                  </DropdownMenuLabel>
+                  <DropdownMenuItem
+                    disabled={mobileAnalysisActions.isLoading || mobileAnalysisActions.totalCount === 0}
+                    onSelect={() => mobileAnalysisActions.onAnalyze(false)}
+                  >
+                    <Bot className="size-4" aria-hidden="true" />
+                    <span>{repositoryT('repositoryList.analyze-all-v1', { v1: mobileAnalysisActions.totalCount })}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={mobileAnalysisActions.isLoading || mobileAnalysisActions.unanalyzedCount === 0}
+                    onSelect={() => mobileAnalysisActions.onAnalyze(true)}
+                  >
+                    <Bot className="size-4" aria-hidden="true" />
+                    <span>{repositoryT('repositoryList.analyze-unanalyzed-unanalyzedcount', { unanalyzedCount: mobileAnalysisActions.unanalyzedCount })}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={mobileAnalysisActions.isLoading || mobileAnalysisActions.failedCount === 0}
+                    onSelect={() => mobileAnalysisActions.onAnalyze(false, true)}
+                  >
+                    <Bot className="size-4" aria-hidden="true" />
+                    <span>{repositoryT('repositoryList.re-analyze-failed-failedcount', { failedCount: mobileAnalysisActions.failedCount })}</span>
+                  </DropdownMenuItem>
+                </>
+              )}
+
+              {onShowAISummaryChange && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel>{repositoryT('repositoryList.display')}</DropdownMenuLabel>
+                  <DropdownMenuRadioGroup
+                    value={showAISummary ? 'ai' : 'original'}
+                    onValueChange={(value) => {
+                      if (value === 'ai' && !(mobileAnalysisActions?.hasAnalyzedRepos ?? true)) return;
+                      onShowAISummaryChange(value === 'ai');
+                    }}
+                  >
+                    <DropdownMenuRadioItem
+                      value="ai"
+                      disabled={mobileAnalysisActions ? !mobileAnalysisActions.hasAnalyzedRepos : false}
+                    >
+                      {repositoryT('repositoryList.ai-analysis-2')}
+                    </DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="original">
+                      {repositoryT('repositoryList.original')}
+                    </DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                </>
+              )}
+
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>{repositoryT('repositoryList.repository-layout')}</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={repositoryViewMode}
+                onValueChange={(value) => {
+                  if (value === 'grid' || value === 'list') {
+                    setRepositoryViewMode?.(value);
+                  }
+                }}
+              >
+                <DropdownMenuRadioItem value="grid">
+                  <span className="inline-flex items-center gap-2">
+                    <LayoutGrid className="size-3.5 text-secondary" aria-hidden="true" />
+                    <span>{repositoryT('repositoryList.grid-view')}</span>
+                  </span>
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="list">
+                  <span className="inline-flex items-center gap-2">
+                    <List className="size-3.5 text-secondary" aria-hidden="true" />
+                    <span>{repositoryT('repositoryList.list-view')}</span>
+                  </span>
+                </DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+
+    </div>
+  );
+
   return (
     <TooltipProvider>
-      <div className="ui-toolbar app-command-panel !mb-3">
+      <div className={isMobile ? 'flex flex-col gap-1.5' : 'ui-toolbar app-command-panel !mb-3'}>
+      {isMobile ? mobileToolbar : (
+      <>
       {/* Search Input */}
       <div className="app-command-row relative z-40">
         <div className="flex w-full min-w-0 flex-1 items-center gap-2">
@@ -761,83 +1203,10 @@ export const SearchBar: React.FC = () => {
         )}
 
         {/* Search History Dropdown */}
-        {showSearchHistory && searchHistory.length > 0 && (
-          <div
-            id="search-history-dropdown"
-            ref={searchDropdownRef}
-            className="popover-styled motion-popover absolute left-0 right-0 top-full z-50 mt-1 max-h-60 overflow-y-auto p-1"
-          >
-            <div className="flex items-center justify-between border-b border-subtle px-2 py-1.5">
-              <span className="text-label-sm font-medium text-tertiary">
-                {t('searchBar.search-history')}
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={clearSearchHistory}
-                className="h-control-sm px-1.5 text-label-sm text-tertiary hover:text-foreground"
-              >
-                {t('searchBar.clear')}
-              </Button>
-            </div>
-            <div className="pt-1">
-              {searchHistory.map((historyQuery, index) => (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  key={index}
-                  data-search-option
-                  onClick={() => handleHistoryItemClick(historyQuery)}
-                  onKeyDown={(e) => handleSearchOptionKeyDown(e, index)}
-                  className="flex min-h-row-menu w-full items-center justify-start gap-2 rounded-md px-2 py-1 text-left text-label font-normal text-foreground hover:bg-fill-hover"
-                >
-                  <Search className="size-3.5 shrink-0 text-tertiary" />
-                  <span className="truncate">{historyQuery}</span>
-                </Button>
-              ))}
-            </div>
-          </div>
-        )}
+        {searchHistoryDropdown}
 
         {/* Search Suggestions Dropdown */}
-        {showSuggestions && (
-          <div
-            id="search-suggestions-dropdown"
-            ref={searchDropdownRef}
-            className="popover-styled motion-popover absolute left-0 right-0 top-full z-50 mt-1 max-h-60 overflow-y-auto p-1"
-          >
-            <div className="border-b border-subtle px-2 py-1.5">
-              <span className="text-label-sm font-medium text-tertiary">
-                {t('searchBar.search-suggestions')}
-              </span>
-            </div>
-            <div className="pt-1">
-              {searchSuggestions
-                .filter(suggestion =>
-                  suggestion.toLowerCase().includes(searchQuery.toLowerCase()) &&
-                  suggestion.toLowerCase() !== searchQuery.toLowerCase()
-                )
-                .slice(0, 5)
-                .map((suggestion, index) => (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    key={index}
-                    data-search-option
-                    onClick={() => handleSuggestionClick(suggestion)}
-                    onKeyDown={(e) => handleSearchOptionKeyDown(e, index)}
-                    className="flex min-h-row-menu w-full items-center justify-start gap-2 rounded-md px-2 py-1 text-left text-label font-normal text-foreground hover:bg-fill-hover"
-                  >
-                    <span className="flex size-3.5 items-center justify-center">
-                      <span className="size-1.5 rounded-full bg-border-strong" />
-                    </span>
-                    <span className="truncate">{suggestion}</span>
-                  </Button>
-                ))}
-            </div>
-          </div>
-        )}
+        {searchSuggestionsDropdown}
           </div>
           <div className="relative flex shrink-0 items-center gap-1.5">
           <Button
@@ -893,30 +1262,6 @@ export const SearchBar: React.FC = () => {
           </div>
         </div>
       </div>
-
-      {/* Search Status Indicator */}
-      {searchQuery && (
-        <div className="app-command-status flex flex-wrap items-center justify-between gap-2 text-label-sm">
-          <div className="flex items-center gap-1.5">
-            {isRealTimeSearch ? (
-              <div className="flex items-center gap-1.5 text-accent-text">
-                <div className="size-1.5 bg-accent-solid rounded-full animate-pulse"></div>
-                <span>{t('searchBar.real-time-search-mode-matching-repository-names')}</span>
-              </div>
-            ) : searchFilters.query ? (
-              <div className="flex items-center gap-1.5 text-secondary">
-                <Bot className="size-3.5 text-tertiary" />
-                <span>{t('searchBar.ai-semantic-search-mode-intelligent-matching-and')}</span>
-              </div>
-            ) : null}
-          </div>
-          {isRealTimeSearch && (
-            <div className="text-tertiary">
-              {t('searchBar.press-enter-or-click-ai-search-for-deep-search')}
-            </div>
-          )}
-        </div>
-      )}
 
       {/* Filter Controls */}
       <div className="app-command-filters flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -1056,209 +1401,297 @@ export const SearchBar: React.FC = () => {
             </Tooltip>
           </div>
         </div>
-        {batchStarOpen && <BatchStarImportDialog isOpen onClose={() => setBatchStarOpen(false)} />}
       </div>
+      </>
+      )}
+
+      {/* Search Fallback / Error Banner */}
+      {showSearchOutcomeBanner && searchOutcome?.reason && (
+        <Alert
+          variant={isSearchOutcomeError ? 'destructive' : 'warning'}
+          role={isSearchOutcomeError ? 'alert' : 'status'}
+          className="flex flex-wrap items-center justify-between gap-2.5 rounded-md px-3 py-2 text-label-sm sm:flex-nowrap"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            {isSearchOutcomeError ? (
+              <AlertCircle className="size-4 shrink-0 text-destructive" aria-hidden="true" />
+            ) : (
+              <AlertTriangle className="size-4 shrink-0 text-status-amber" aria-hidden="true" />
+            )}
+            <span className="truncate sm:whitespace-normal">{searchOutcome.reason}</span>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleRetryAISearch}
+              disabled={isSearching || !(searchQuery.trim() || searchFilters.query.trim())}
+              className={
+                isSearchOutcomeError
+                  ? 'h-7 gap-1.5 rounded border-destructive/35 bg-destructive/10 px-2.5 text-label-sm text-foreground hover:bg-destructive/20'
+                  : 'h-7 gap-1.5 rounded border-warning/35 bg-warning/10 px-2.5 text-label-sm text-foreground hover:bg-warning/20'
+              }
+            >
+              <RefreshCw className="size-3" aria-hidden="true" />
+              <span>{t('searchBar.retry-search')}</span>
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={handleNavigateToAISettings}
+              className={
+                isSearchOutcomeError
+                  ? 'h-7 px-2 text-label-sm font-medium text-destructive hover:bg-transparent hover:text-destructive hover:underline'
+                  : 'h-7 px-2 text-label-sm font-medium text-status-amber hover:bg-transparent hover:text-status-amber hover:underline'
+              }
+            >
+              {t('searchBar.ai-settings')}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={clearSearchOutcome}
+              aria-label={t('searchBar.dismiss-search-notice')}
+              title={t('searchBar.dismiss-search-notice')}
+              className="size-6 rounded text-secondary hover:bg-fill-hover hover:text-foreground"
+            >
+              <X className="size-3.5" aria-hidden="true" />
+            </Button>
+          </div>
+        </Alert>
+      )}
+
+      {/* Search Status Indicator */}
+      {showSearchStatusIndicator && (
+        <div className="app-command-status flex flex-wrap items-center justify-between gap-2 text-label-sm">
+          <div className="flex items-center gap-1.5">
+            {isRealTimeSearch ? (
+              <div className="flex items-center gap-1.5 text-accent-text">
+                <div className="size-1.5 bg-accent-solid rounded-full animate-pulse"></div>
+                <span>{t('searchBar.real-time-search-mode-matching-repository-names')}</span>
+              </div>
+            ) : searchFilters.query ? (
+              <div className="flex items-center gap-1.5 text-secondary">
+                <Bot className="size-3.5 text-tertiary" />
+                <span>{t('searchBar.ai-semantic-search-mode-intelligent-matching-and')}</span>
+              </div>
+            ) : null}
+          </div>
+          {isRealTimeSearch && (
+            <div className="text-tertiary">
+              {t('searchBar.press-enter-or-click-ai-search-for-deep-search')}
+            </div>
+          )}
+        </div>
+      )}
+
+      {batchStarOpen && (
+        <ErrorBoundary>
+          <Suspense fallback={null}>
+            <LazyBatchStarImportDialog isOpen onClose={() => setBatchStarOpen(false)} />
+          </Suspense>
+        </ErrorBoundary>
+      )}
 
       {/* Advanced Filters */}
       {showFilters && (
         <div
           id="advanced-filters-panel"
-          className="mt-1 grid grid-cols-1 gap-x-5 gap-y-3.5 rounded-lg bg-paper p-3.5 shadow-elev-1 md:grid-cols-2"
+          className={`mt-1 grid grid-cols-1 gap-x-5 gap-y-3.5 rounded-lg bg-paper p-3.5 shadow-elev-1 md:grid-cols-2 ${
+            isMobile ? 'max-h-[55dvh] overflow-y-auto' : ''
+          }`}
         >
           {/* Status Filters */}
-          <div>
-            <h4 className="mb-2 text-label-sm font-medium text-tertiary">
-              {t('searchBar.status-filters')}
-            </h4>
-            <div className="flex flex-wrap gap-1.5">
-              {/* 已AI分析 - 仅在存在已分析仓库或当前已选择时显示，且与"分析失败"互斥 */}
-              {(statusStats.analyzed > 0 || searchFilters.isAnalyzed === true) && searchFilters.analysisFailed !== true && (
-                <Button
-                  onClick={() => setSearchFilters({ 
-                    isAnalyzed: searchFilters.isAnalyzed === true ? undefined : true 
-                  })}
-                  aria-pressed={searchFilters.isAnalyzed === true}
-                  title={t('searchBar.show-repositories-with-ai-analysis-completed')}
-                  variant="ghost"
-                  className={`${filterChipBaseClass} ${
-                    searchFilters.isAnalyzed === true
-                      ? filterChipActiveClass
-                      : filterChipInactiveClass
-                  }`}
-                >
-                  <CheckCircle className="size-3.5" />
-                  <span>{t('searchBar.ai-analyzed')}</span>
-                  <span className="text-caption opacity-70 tabular-nums">({statusStats.analyzed})</span>
-                </Button>
-              )}
-              {/* 未AI分析 - 仅在存在未分析仓库时显示 */}
-              {statusStats.notAnalyzed > 0 && (
-                <Button
-                  onClick={() => setSearchFilters({ 
-                    isAnalyzed: searchFilters.isAnalyzed === false ? undefined : false 
-                  })}
-                  aria-pressed={searchFilters.isAnalyzed === false}
-                  title={t('searchBar.show-repositories-without-ai-analysis')}
-                  variant="ghost"
-                  className={`${filterChipBaseClass} ${
-                    searchFilters.isAnalyzed === false
-                      ? filterChipActiveClass
-                      : filterChipInactiveClass
-                  }`}
-                >
-                  <X className="size-3.5" />
-                  <span>{t('searchBar.not-analyzed')}</span>
-                  <span className="text-caption opacity-70 tabular-nums">({statusStats.notAnalyzed})</span>
-                </Button>
-              )}
-              {/* 分析失败 - 仅在存在失败仓库或当前已选择时显示，且与"已AI分析"互斥 */}
-              {(statusStats.failed > 0 || searchFilters.analysisFailed === true) && searchFilters.isAnalyzed !== true && (
-                <Button
-                  onClick={() => setSearchFilters({ 
-                    analysisFailed: searchFilters.analysisFailed === true ? undefined : true 
-                  })}
-                  aria-pressed={searchFilters.analysisFailed === true}
-                  title={t('searchBar.show-repositories-with-failed-ai-analysis')}
-                  variant="ghost"
-                  className={`${filterChipBaseClass} ${
-                    searchFilters.analysisFailed === true
-                      ? filterChipActiveClass
-                      : filterChipInactiveClass
-                  }`}
-                >
-                  <AlertCircle className="size-3.5" />
-                  <span>{t('searchBar.analysis-failed')}</span>
-                  <span className="text-caption opacity-70 tabular-nums">({statusStats.failed})</span>
-                </Button>
-              )}
-              {/* 已订阅Release - 仅在存在已订阅仓库或当前已选择时显示 */}
-              {(statusStats.subscribed > 0 || searchFilters.isSubscribed === true) && (
-                <Button
-                  onClick={() => setSearchFilters({ 
-                    isSubscribed: searchFilters.isSubscribed === true ? undefined : true 
-                  })}
-                  aria-pressed={searchFilters.isSubscribed === true}
-                  title={t('searchBar.show-repositories-subscribed-to-release-notifica')}
-                  variant="ghost"
-                  className={`${filterChipBaseClass} ${
-                    searchFilters.isSubscribed === true
-                      ? filterChipActiveClass
-                      : filterChipInactiveClass
-                  }`}
-                >
-                  <Bell className="size-3.5" />
-                  <span>{t('searchBar.subscribed-to-releases')}</span>
-                  <span className="text-caption opacity-70 tabular-nums">({statusStats.subscribed})</span>
-                </Button>
-              )}
-              {/* 未订阅Release - 仅在存在未订阅仓库时显示 */}
-              {statusStats.notSubscribed > 0 && (
-                <Button
-                  onClick={() => setSearchFilters({ 
-                    isSubscribed: searchFilters.isSubscribed === false ? undefined : false 
-                  })}
-                  aria-pressed={searchFilters.isSubscribed === false}
-                  title={t('searchBar.show-repositories-not-subscribed-to-releases')}
-                  variant="ghost"
-                  className={`${filterChipBaseClass} ${
-                    searchFilters.isSubscribed === false
-                      ? filterChipActiveClass
-                      : filterChipInactiveClass
-                  }`}
-                >
-                  <BellOff className="size-3.5" />
-                  <span>{t('searchBar.not-subscribed-to-releases')}</span>
-                  <span className="text-caption opacity-70 tabular-nums">({statusStats.notSubscribed})</span>
-                </Button>
-              )}
-              {/* 已自定义 - 仅在存在已自定义仓库或当前已选择时显示 */}
-              {(statusStats.edited > 0 || searchFilters.isEdited === true) && (
-                <Button
-                  onClick={() => setSearchFilters({
-                    isEdited: searchFilters.isEdited === true ? undefined : true
-                  })}
-                  aria-pressed={searchFilters.isEdited === true}
-                  title={t('searchBar.show-customized-repositories-including-custom-de')}
-                  variant="ghost"
-                  className={`${filterChipBaseClass} ${
-                    searchFilters.isEdited === true
-                      ? filterChipActiveClass
-                      : filterChipInactiveClass
-                  }`}
-                >
-                  <Edit3 className="size-3.5" />
-                  <span>{t('searchBar.customized')}</span>
-                  <span className="text-caption opacity-70 tabular-nums">({statusStats.edited})</span>
-                </Button>
-              )}
-              {/* 分类已锁定 - 仅在存在已锁定仓库或当前已选择时显示 */}
-              {(statusStats.locked > 0 || searchFilters.isCategoryLocked === true) && (
-                <Button
-                  onClick={() => setSearchFilters({
-                    isCategoryLocked: searchFilters.isCategoryLocked === true ? undefined : true
-                  })}
-                  aria-pressed={searchFilters.isCategoryLocked === true}
-                  title={t('searchBar.show-repositories-with-locked-category-won-t-aut')}
-                  variant="ghost"
-                  className={`${filterChipBaseClass} ${
-                    searchFilters.isCategoryLocked === true
-                      ? filterChipActiveClass
-                      : filterChipInactiveClass
-                  }`}
-                >
-                  <Lock className="size-3.5" />
-                  <span>{t('searchBar.category-locked')}</span>
-                  <span className="text-caption opacity-70 tabular-nums">({statusStats.locked})</span>
-                </Button>
-              )}
-              {/* 分类未锁定 - 仅在存在未锁定仓库或当前已选择时显示 */}
-              {(statusStats.notLocked > 0 || searchFilters.isCategoryLocked === false) && (
-                <Button
-                  onClick={() => setSearchFilters({
-                    isCategoryLocked: searchFilters.isCategoryLocked === false ? undefined : false
-                  })}
-                  aria-pressed={searchFilters.isCategoryLocked === false}
-                  title={t('searchBar.show-repositories-with-unlocked-category-may-be')}
-                  variant="ghost"
-                  className={`${filterChipBaseClass} ${
-                    searchFilters.isCategoryLocked === false
-                      ? filterChipActiveClass
-                      : filterChipInactiveClass
-                  }`}
-                >
-                  <Unlock className="size-3.5" />
-                  <span>{t('searchBar.category-unlocked')}</span>
-                  <span className="text-caption opacity-70 tabular-nums">({statusStats.notLocked})</span>
-                </Button>
-              )}
-            </div>
-          </div>
-
-          {/* Languages */}
-          {availableLanguages.length > 0 && (
+          {hasVisibleStatusFilters && (
             <div>
               <h4 className="mb-2 text-label-sm font-medium text-tertiary">
-                {t('searchBar.programming-languages')}
+                {t('searchBar.status-filters')}
               </h4>
               <div className="flex flex-wrap gap-1.5">
-                {availableLanguages.slice(0, 12).map(language => (
+                {/* 已AI分析 - 仅在存在已分析仓库或当前已选择时显示，且与"分析失败"互斥 */}
+                {showAnalyzedChip && (
                   <Button
-                    key={language}
-                    onClick={() => handleLanguageToggle(language)}
-                    aria-pressed={searchFilters.languages.includes(language)}
+                    onClick={() => setSearchFilters({
+                      isAnalyzed: searchFilters.isAnalyzed === true ? undefined : true
+                    })}
+                    aria-pressed={searchFilters.isAnalyzed === true}
+                    title={t('searchBar.show-repositories-with-ai-analysis-completed')}
                     variant="ghost"
-                    className={`${filterTagBaseClass} ${
-                      searchFilters.languages.includes(language)
+                    className={`${filterChipBaseClass} ${
+                      searchFilters.isAnalyzed === true
                         ? filterChipActiveClass
                         : filterChipInactiveClass
                     }`}
                   >
-                    {language}
+                    <CheckCircle className="size-3.5" />
+                    <span>{t('searchBar.ai-analyzed')}</span>
+                    <span className="text-caption opacity-70 tabular-nums">({statusStats.analyzed})</span>
                   </Button>
-                ))}
+                )}
+                {/* 未AI分析 - 仅在存在未分析仓库时显示 */}
+                {showNotAnalyzedChip && (
+                  <Button
+                    onClick={() => setSearchFilters({
+                      isAnalyzed: searchFilters.isAnalyzed === false ? undefined : false
+                    })}
+                    aria-pressed={searchFilters.isAnalyzed === false}
+                    title={t('searchBar.show-repositories-without-ai-analysis')}
+                    variant="ghost"
+                    className={`${filterChipBaseClass} ${
+                      searchFilters.isAnalyzed === false
+                        ? filterChipActiveClass
+                        : filterChipInactiveClass
+                    }`}
+                  >
+                    <X className="size-3.5" />
+                    <span>{t('searchBar.not-analyzed')}</span>
+                    <span className="text-caption opacity-70 tabular-nums">({statusStats.notAnalyzed})</span>
+                  </Button>
+                )}
+                {/* 分析失败 - 仅在存在失败仓库或当前已选择时显示，且与"已AI分析"互斥 */}
+                {showFailedChip && (
+                  <Button
+                    onClick={() => setSearchFilters({
+                      analysisFailed: searchFilters.analysisFailed === true ? undefined : true
+                    })}
+                    aria-pressed={searchFilters.analysisFailed === true}
+                    title={t('searchBar.show-repositories-with-failed-ai-analysis')}
+                    variant="ghost"
+                    className={`${filterChipBaseClass} ${
+                      searchFilters.analysisFailed === true
+                        ? filterChipActiveClass
+                        : filterChipInactiveClass
+                    }`}
+                  >
+                    <AlertCircle className="size-3.5" />
+                    <span>{t('searchBar.analysis-failed')}</span>
+                    <span className="text-caption opacity-70 tabular-nums">({statusStats.failed})</span>
+                  </Button>
+                )}
+                {/* 已订阅Release - 仅在存在已订阅仓库或当前已选择时显示 */}
+                {showSubscribedChip && (
+                  <Button
+                    onClick={() => setSearchFilters({
+                      isSubscribed: searchFilters.isSubscribed === true ? undefined : true
+                    })}
+                    aria-pressed={searchFilters.isSubscribed === true}
+                    title={t('searchBar.show-repositories-subscribed-to-release-notifica')}
+                    variant="ghost"
+                    className={`${filterChipBaseClass} ${
+                      searchFilters.isSubscribed === true
+                        ? filterChipActiveClass
+                        : filterChipInactiveClass
+                    }`}
+                  >
+                    <Bell className="size-3.5" />
+                    <span>{t('searchBar.subscribed-to-releases')}</span>
+                    <span className="text-caption opacity-70 tabular-nums">({statusStats.subscribed})</span>
+                  </Button>
+                )}
+                {/* 未订阅Release - 仅在存在未订阅仓库时显示 */}
+                {showNotSubscribedChip && (
+                  <Button
+                    onClick={() => setSearchFilters({
+                      isSubscribed: searchFilters.isSubscribed === false ? undefined : false
+                    })}
+                    aria-pressed={searchFilters.isSubscribed === false}
+                    title={t('searchBar.show-repositories-not-subscribed-to-releases')}
+                    variant="ghost"
+                    className={`${filterChipBaseClass} ${
+                      searchFilters.isSubscribed === false
+                        ? filterChipActiveClass
+                        : filterChipInactiveClass
+                    }`}
+                  >
+                    <BellOff className="size-3.5" />
+                    <span>{t('searchBar.not-subscribed-to-releases')}</span>
+                    <span className="text-caption opacity-70 tabular-nums">({statusStats.notSubscribed})</span>
+                  </Button>
+                )}
+                {/* 已自定义 - 仅在存在已自定义仓库或当前已选择时显示 */}
+                {showEditedChip && (
+                  <Button
+                    onClick={() => setSearchFilters({
+                      isEdited: searchFilters.isEdited === true ? undefined : true
+                    })}
+                    aria-pressed={searchFilters.isEdited === true}
+                    title={t('searchBar.show-customized-repositories-including-custom-de')}
+                    variant="ghost"
+                    className={`${filterChipBaseClass} ${
+                      searchFilters.isEdited === true
+                        ? filterChipActiveClass
+                        : filterChipInactiveClass
+                    }`}
+                  >
+                    <Edit3 className="size-3.5" />
+                    <span>{t('searchBar.customized')}</span>
+                    <span className="text-caption opacity-70 tabular-nums">({statusStats.edited})</span>
+                  </Button>
+                )}
+                {/* 分类已锁定 - 仅在存在已锁定仓库或当前已选择时显示 */}
+                {showLockedChip && (
+                  <Button
+                    onClick={() => setSearchFilters({
+                      isCategoryLocked: searchFilters.isCategoryLocked === true ? undefined : true
+                    })}
+                    aria-pressed={searchFilters.isCategoryLocked === true}
+                    title={t('searchBar.show-repositories-with-locked-category-won-t-aut')}
+                    variant="ghost"
+                    className={`${filterChipBaseClass} ${
+                      searchFilters.isCategoryLocked === true
+                        ? filterChipActiveClass
+                        : filterChipInactiveClass
+                    }`}
+                  >
+                    <Lock className="size-3.5" />
+                    <span>{t('searchBar.category-locked')}</span>
+                    <span className="text-caption opacity-70 tabular-nums">({statusStats.locked})</span>
+                  </Button>
+                )}
+                {/* 分类未锁定 - 仅在存在未锁定仓库或当前已选择时显示 */}
+                {showNotLockedChip && (
+                  <Button
+                    onClick={() => setSearchFilters({
+                      isCategoryLocked: searchFilters.isCategoryLocked === false ? undefined : false
+                    })}
+                    aria-pressed={searchFilters.isCategoryLocked === false}
+                    title={t('searchBar.show-repositories-with-unlocked-category-may-be')}
+                    variant="ghost"
+                    className={`${filterChipBaseClass} ${
+                      searchFilters.isCategoryLocked === false
+                        ? filterChipActiveClass
+                        : filterChipInactiveClass
+                    }`}
+                  >
+                    <Unlock className="size-3.5" />
+                    <span>{t('searchBar.category-unlocked')}</span>
+                    <span className="text-caption opacity-70 tabular-nums">({statusStats.notLocked})</span>
+                  </Button>
+                )}
               </div>
             </div>
           )}
+
+          {/* Languages */}
+          <SearchFacetGroup
+            title={t('searchBar.programming-languages')}
+            items={availableLanguages}
+            selected={searchFilters.languages}
+            onToggle={handleLanguageToggle}
+            maxShown={12}
+            filterPlaceholder={t('searchBar.filter-languages-placeholder')}
+            filterAriaLabel={t('searchBar.filter-languages-placeholder')}
+            clearFilterAriaLabel={t('searchBar.clear')}
+            showAllLabel={(count) => t('searchBar.show-all-count', { count })}
+            showLessLabel={t('searchBar.show-less')}
+            noMatchesLabel={t('searchBar.no-matching-facets')}
+            chipBaseClass={filterTagBaseClass}
+            chipActiveClass={filterChipActiveClass}
+            chipInactiveClass={filterChipInactiveClass}
+          />
 
           {/* Platforms */}
           {availablePlatforms.length > 0 && (
@@ -1316,30 +1749,22 @@ export const SearchBar: React.FC = () => {
           )}
 
           {/* Tags */}
-          {availableTags.length > 0 && (
-            <div>
-              <h4 className="mb-2 text-label-sm font-medium text-tertiary">
-                {t('searchBar.tags')}
-              </h4>
-              <div className="flex flex-wrap gap-1.5">
-                {availableTags.slice(0, 15).map(tag => (
-                  <Button
-                    key={tag}
-                    onClick={() => handleTagToggle(tag)}
-                    aria-pressed={searchFilters.tags.includes(tag)}
-                    variant="ghost"
-                    className={`${filterTagBaseClass} ${
-                      searchFilters.tags.includes(tag)
-                        ? filterChipActiveClass
-                        : filterChipInactiveClass
-                    }`}
-                  >
-                    {tag}
-                  </Button>
-                ))}
-              </div>
-            </div>
-          )}
+          <SearchFacetGroup
+            title={t('searchBar.tags')}
+            items={availableTags}
+            selected={searchFilters.tags}
+            onToggle={handleTagToggle}
+            maxShown={15}
+            filterPlaceholder={t('searchBar.filter-tags-placeholder')}
+            filterAriaLabel={t('searchBar.filter-tags-placeholder')}
+            clearFilterAriaLabel={t('searchBar.clear')}
+            showAllLabel={(count) => t('searchBar.show-all-count', { count })}
+            showLessLabel={t('searchBar.show-less')}
+            noMatchesLabel={t('searchBar.no-matching-facets')}
+            chipBaseClass={filterTagBaseClass}
+            chipActiveClass={filterChipActiveClass}
+            chipInactiveClass={filterChipInactiveClass}
+          />
 
           {/* Star Range */}
           <div>

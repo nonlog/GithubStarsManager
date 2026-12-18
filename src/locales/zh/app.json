@@ -228,6 +228,7 @@
   "header": {
     "menu": "菜单",
     "toggle-theme": "切换主题",
+    "theme-cycle": "主题：{{current}}（点击切换为{{next}}）",
     "logout-confirmation": "退出登录确认",
     "logout": "退出登录",
     "logout-only-clears-credentials-repositories-ai-a": "退出后仅清除登录凭证。仓库、AI 分析和分类等本地数据会保留；同一 GitHub 账号换 token 再登录会自动继承。如需完全清除所有数据，请前往「设置 → 数据管理」。",
@@ -365,7 +366,15 @@
     "show-only-repositories-pushed-within-the-last-12": "只显示近 12 个月内有推送的仓库",
     "pushed-in-12-months": "近 12 个月有推送",
     "show-only-repositories-without-a-declared-licens": "只显示未声明许可证的仓库",
-    "no-declared-license": "未声明许可证"
+    "no-declared-license": "未声明许可证",
+    "retry-search": "重试",
+    "ai-settings": "AI 设置",
+    "dismiss-search-notice": "关闭提示",
+    "show-all-count": "展开全部 ({{count}})",
+    "show-less": "收起",
+    "filter-languages-placeholder": "筛选语言…",
+    "filter-tags-placeholder": "筛选标签…",
+    "no-matching-facets": "没有匹配的选项"
   },
   "searchDemo": {
     "search-feature-upgrade": "搜索功能升级",
@@ -442,7 +451,18 @@
     "settings": "设置",
     "preferences-label": "偏好设置",
     "close-settings": "关闭设置",
-    "settings-tabs": "设置标签页"
+    "settings-tabs": "设置标签页",
+    "ai-search": "AI 与搜索",
+    "sync-data": "同步与数据",
+    "workspace": "工作区",
+    "diagnostics": "诊断",
+    "extensions": "扩展",
+    "search-placeholder": "搜索设置...",
+    "search-settings": "搜索设置",
+    "clear-search": "清除搜索",
+    "search-results": "搜索结果",
+    "no-search-results": "未找到匹配的设置项",
+    "select-section": "选择设置分组"
   },
   "similarViewBanner": {
     "viewing-similar-repositories-of": "正在查看 ",
@@ -482,11 +502,12 @@
   },
   "syncModeChoiceModal": {
     "choose-sync-scope": "选择同步范围",
-    "what-should-be-synced-you-can-change-this-anytim": "您希望同步哪些数据？此选择可在设置中随时切换。",
+    "what-should-be-synced-you-can-change-this-anytim": "选择开始时要从 GitHub 导入的内容，之后可随时在设置中更改。",
     "starred-repos-only": "仅同步星标仓库",
-    "sync-all-your-starred-repositories-default-same": "同步你的全部星标仓库（默认，与以前行为一致）。",
-    "starred-repos-lists": "同步星标仓库及 list",
-    "also-fetch-your-lists-and-categorize-by-tags-unl": "除星标仓库外，还将拉取你的 Lists（星标列表）并按标签归类；未锁定分类的仓库会被自动锁定。"
+    "sync-all-your-starred-repositories-default-same": "导入你在 GitHub 上的全部星标仓库。",
+    "starred-repos-lists": "同步星标仓库与 GitHub Lists",
+    "also-fetch-your-lists-and-categorize-by-tags-unl": "同时导入你的星标仓库以及 GitHub Lists，并将其整理为分类和标签。",
+    "close": "关闭"
   },
   "updateChecker": {
     "you-are-already-using-the-latest-version": "当前已是最新版本！",
@@ -916,7 +937,22 @@
     "delete-release-summary-cache": "删除 Release AI 总结缓存",
     "release-summary-cache-deleted": "Release AI 总结缓存已删除",
     "delete-release-summary-cache-confirm": "这将删除本地缓存的所有 Release AI 总结，后续需要时会重新调用 AI 生成。",
-    "release-summary-cache-storage": "Release AI 总结缓存"
+    "release-summary-cache-storage": "Release AI 总结缓存",
+    "subsections-label": "数据管理分区",
+    "subtab-backup": "备份与导出",
+    "subtab-cache": "缓存清理",
+    "subtab-storage": "订阅与存储",
+    "subtab-reset": "危险重置",
+    "no-cleanup-needed": "当前数据很整洁，未发现可清理的冗余缓存。",
+    "cache-storage-section": "缓存存储",
+    "cleanup-old-releases-label": "过期的 Release 记录",
+    "cleanup-old-releases-desc": "超过 90 天未更新的 Release 记录",
+    "cleanup-discovery-cache-label": "发现页缓存数据",
+    "cleanup-discovery-cache-desc": "发现页缓存的仓库数据，可安全清理",
+    "cleanup-unanalyzed-repos-label": "未分析的仓库",
+    "cleanup-unanalyzed-repos-desc": "尚未进行 AI 分析的仓库数量",
+    "cleanup-read-releases-label": "已读 Release 标记",
+    "cleanup-read-releases-desc": "已不存在的 Release 的已读标记，可安全清理"
   },
   "diagnosticLogsPanel": {
     "level": "级别",

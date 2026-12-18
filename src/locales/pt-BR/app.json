@@ -228,6 +228,7 @@
   "header": {
     "menu": "menu",
     "toggle-theme": "mudar tema",
+    "theme-cycle": "Tema: {{current}} (clique para mudar para {{next}})",
     "logout-confirmation": "Confirmação de logout",
     "logout": "Sair",
     "logout-only-clears-credentials-repositories-ai-a": "Somente as credenciais de login são apagadas após o logout. Dados locais, como armazéns, análise de IA e classificação, serão retidos; ele será herdado automaticamente se você alterar o token e fazer login novamente com a mesma conta GitHub. Para limpar completamente todos os dados, vá em “Configurações → Gerenciamento de Dados”.",
@@ -365,7 +366,15 @@
     "show-only-repositories-pushed-within-the-last-12": "Mostrar apenas repositórios com push nos últimos 12 meses",
     "pushed-in-12-months": "Push em 12 meses",
     "show-only-repositories-without-a-declared-licens": "Mostrar apenas repositórios sem licença declarada",
-    "no-declared-license": "Sem licença declarada"
+    "no-declared-license": "Sem licença declarada",
+    "retry-search": "Tentar novamente",
+    "ai-settings": "Configurações de IA",
+    "dismiss-search-notice": "Dispensar aviso",
+    "show-all-count": "Mostrar tudo ({{count}})",
+    "show-less": "Mostrar menos",
+    "filter-languages-placeholder": "Filtrar linguagens…",
+    "filter-tags-placeholder": "Filtrar tags…",
+    "no-matching-facets": "Nenhuma opção correspondente"
   },
   "searchDemo": {
     "search-feature-upgrade": "Atualização da função de pesquisa",
@@ -442,7 +451,18 @@
     "settings": "configurar",
     "close-settings": "Fechar configurações",
     "settings-tabs": "Configurar guias",
-    "preferences-label": "Preferências"
+    "preferences-label": "Preferências",
+    "ai-search": "IA e busca",
+    "sync-data": "Sincronização e dados",
+    "workspace": "Espaço de trabalho",
+    "diagnostics": "Diagnóstico",
+    "extensions": "Extensões",
+    "search-placeholder": "Pesquisar configurações...",
+    "search-settings": "Pesquisar configurações",
+    "clear-search": "Limpar pesquisa",
+    "search-results": "Resultados da pesquisa",
+    "no-search-results": "Nenhuma configuração encontrada",
+    "select-section": "Selecionar seção de configurações"
   },
   "similarViewBanner": {
     "viewing-similar-repositories-of": "Visualizando",
@@ -481,12 +501,13 @@
     "sorted-by-default-rules": "Classificar por regras padrão"
   },
   "syncModeChoiceModal": {
-    "choose-sync-scope": "Selecione o escopo de sincronização",
-    "what-should-be-synced-you-can-change-this-anytim": "Quais dados você deseja sincronizar? Esta seleção pode ser alternada a qualquer momento nas configurações.",
-    "starred-repos-only": "Sincronize apenas repositórios estrela",
-    "sync-all-your-starred-repositories-default-same": "Sincronize todos os seus repositórios marcados com estrela (padrão, consistente com o comportamento anterior).",
-    "starred-repos-lists": "Sincronize o armazém estrela e a lista",
-    "also-fetch-your-lists-and-categorize-by-tags-unl": "Além dos armazéns marcados com estrela, suas Lists (listas com estrela) também serão puxadas e categorizadas por tags; armazéns com categorias desbloqueadas serão bloqueados automaticamente."
+    "choose-sync-scope": "Escolher escopo de sincronização",
+    "what-should-be-synced-you-can-change-this-anytim": "Escolha o que importar do GitHub para começar. Você pode alterar isso quando quiser em Configurações.",
+    "starred-repos-only": "Apenas repositórios com estrela",
+    "sync-all-your-starred-repositories-default-same": "Importa todos os seus repositórios com estrela do GitHub.",
+    "starred-repos-lists": "Repositórios com estrela e GitHub Lists",
+    "also-fetch-your-lists-and-categorize-by-tags-unl": "Importa seus repositórios com estrela junto com suas GitHub Lists como categorias e tags.",
+    "close": "Fechar"
   },
   "updateChecker": {
     "you-are-already-using-the-latest-version": "Atualmente é a versão mais recente!",
@@ -916,7 +937,22 @@
     "delete-release-summary-cache": "Excluir cache de resumos de IA de Release",
     "release-summary-cache-deleted": "Cache de resumos de IA de Release excluído",
     "delete-release-summary-cache-confirm": "Isso excluirá todos os resumos de IA de Release em cache local. Eles serão gerados novamente quando solicitados.",
-    "release-summary-cache-storage": "Cache de resumos de IA de Release"
+    "release-summary-cache-storage": "Cache de resumos de IA de Release",
+    "subsections-label": "Seções de gerenciamento de dados",
+    "subtab-backup": "Backup e exportação",
+    "subtab-cache": "Limpeza de cache",
+    "subtab-storage": "Feeds e armazenamento",
+    "subtab-reset": "Redefinição destrutiva",
+    "no-cleanup-needed": "Tudo está limpo. Nenhum item de cache redundante encontrado.",
+    "cache-storage-section": "Armazenamento de cache",
+    "cleanup-old-releases-label": "Registros de versões antigos",
+    "cleanup-old-releases-desc": "Registros de versões sem atualização há mais de 90 dias",
+    "cleanup-discovery-cache-label": "Cache da página de descoberta",
+    "cleanup-discovery-cache-desc": "Repositórios em cache da descoberta, seguros para limpar",
+    "cleanup-unanalyzed-repos-label": "Repositórios não analisados",
+    "cleanup-unanalyzed-repos-desc": "Repositórios que ainda não foram analisados por IA",
+    "cleanup-read-releases-label": "Marcas de versões lidas",
+    "cleanup-read-releases-desc": "Marcadores de leitura de versões removidas, seguros para limpar"
   },
   "diagnosticLogsPanel": {
     "level": "nível",

@@ -192,7 +192,17 @@
     "click-sync-to-load-your-starred-repositories": "Klicken Sie auf „Synchronisieren“, um Ihr markiertes Repository zu laden.",
     "switch-to-another-category-or-sync-to-load-more": "Wechseln Sie zu anderen Kategorien oder nutzen Sie die Synchronisierung, um weitere Lager zu laden.",
     "clear-all-filters": "Alle Filter löschen",
-    "pause": "Pause"
+    "pause": "Pause",
+    "load-your-starred-repositories": "Lade deine markierten Repositories",
+    "sync-stars-empty-description": "Synchronisiere deine GitHub-Sterne, um Kategorien zu ordnen, mit KI zu suchen und Releases zu verfolgen.",
+    "sync-starred-repositories": "Markierte Repositories synchronisieren",
+    "syncing-starred-repositories": "Markierte Repositories werden synchronisiert…",
+    "sync-scope-label": "Synchronisierungsumfang: {{scope}}",
+    "sync-scope-stars-only": "Nur markierte Repositories",
+    "sync-scope-stars-and-lists": "Markierte Repositories & GitHub Lists",
+    "change-scope": "Umfang ändern",
+    "foreground-keep-tab-open-hint": "Läuft im Vordergrund — Tab geöffnet und Gerät aktiv halten",
+    "clear-search-and-filters": "Suche und Filter zurücksetzen"
   },
   "useBulkRepositoryActions": {
     "unstar-confirmation": "Star-Bestätigung abbrechen",
@@ -234,7 +244,8 @@
     "ai-analysis-stopped-success-successcount-failed": "Die KI-Analyse wurde gestoppt! Erfolg: {{successCount}}, Fehler: {{failedCount}}",
     "ai-analysis-completed-success-successcount-faile": "KI-Analyse abgeschlossen! Erfolg: {{successCount}}, Fehler: {{failedCount}} (Durchschnittliche Antwort: {{v3}}ms)",
     "bulk-ai-analysis-failed": "Die Batch-KI-Analyse ist fehlgeschlagen",
-    "ai-analysis-failed-please-check-ai-configuration": "Die KI-Analyse ist fehlgeschlagen. Bitte überprüfen Sie die KI-Konfiguration und die Netzwerkverbindung."
+    "ai-analysis-failed-please-check-ai-configuration": "Die KI-Analyse ist fehlgeschlagen. Bitte überprüfen Sie die KI-Konfiguration und die Netzwerkverbindung.",
+    "foreground-execution-warning": "Hinweis: Die Analyse läuft im Vordergrund des Browsers. Das Schließen des Tabs, ein App-Wechsel oder der Ruhezustand stoppt den Vorgang. Bereits analysierte Repositories werden laufend gespeichert und können später über „Nicht analysiert analysieren“ fortgesetzt werden."
   },
   "useRepositoryCardActions": {
     "github-token-not-found-please-login-again": "GitHub-Token nicht gefunden, bitte melden Sie sich erneut an.",
@@ -282,7 +293,13 @@
     "sync-failed-please-check-your-network-connection": "Die Synchronisierung ist fehlgeschlagen. Bitte überprüfen Sie Ihre Netzwerkverbindung oder versuchen Sie es später erneut.",
     "list-sync-new-categories_one": " ({{count}} neue Kategorie erstellt)",
     "list-sync-new-categories_other": " ({{count}} neue Kategorien erstellt)",
-    "list-sync-complete": "{{lists}} Listen synchronisiert ({{newCount}} neue Kategorien erstellt)."
+    "list-sync-complete": "{{lists}} Listen synchronisiert ({{newCount}} neue Kategorien erstellt).",
+    "vector-fallback-unavailable": "Vektorsuche nicht verfügbar — Stichwortergebnisse werden angezeigt.",
+    "vector-fallback-embedding-failed": "Vektorsuche nicht verfügbar (Fehler beim Embedding-Dienst) — Stichwortergebnisse werden angezeigt.",
+    "vector-fallback-dense-failed": "Vektorsuche nicht verfügbar (Fehler im Vektorindex) — Stichwortergebnisse werden angezeigt.",
+    "vector-fallback-no-matches": "Die Vektorsuche ergab keine semantischen Treffer — Stichwortergebnisse werden angezeigt.",
+    "search-unexpected-error": "Die Suche ist aufgrund eines unerwarteten Fehlers fehlgeschlagen. Bitte versuchen Sie es erneut.",
+    "retry": "Erneut versuchen"
   },
   "repositoryHealthPanel": {
     "activity": "Aktivität",

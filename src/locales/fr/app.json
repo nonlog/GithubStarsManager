@@ -228,6 +228,7 @@
   "header": {
     "menu": "menu",
     "toggle-theme": "changer de thème",
+    "theme-cycle": "Thème : {{current}} (cliquer pour passer à {{next}})",
     "logout-confirmation": "Confirmation de déconnexion",
     "logout": "Se déconnecter",
     "logout-only-clears-credentials-repositories-ai-a": "Seules les informations de connexion sont effacées après la déconnexion. Les données locales telles que les entrepôts, l'analyse de l'IA et la classification seront conservées ; il sera automatiquement hérité si vous modifiez le jeton et vous reconnectez avec le même compte GitHub. Pour effacer complètement toutes les données, allez dans « Paramètres → Gestion des données ».",
@@ -365,7 +366,15 @@
     "show-only-repositories-pushed-within-the-last-12": "Afficher uniquement les dépôts poussés au cours des 12 derniers mois",
     "pushed-in-12-months": "Poussé en 12 mois",
     "show-only-repositories-without-a-declared-licens": "Afficher uniquement les dépôts sans licence déclarée",
-    "no-declared-license": "Aucune licence déclarée"
+    "no-declared-license": "Aucune licence déclarée",
+    "retry-search": "Réessayer",
+    "ai-settings": "Paramètres IA",
+    "dismiss-search-notice": "Fermer l'avis",
+    "show-all-count": "Tout afficher ({{count}})",
+    "show-less": "Afficher moins",
+    "filter-languages-placeholder": "Filtrer les langages…",
+    "filter-tags-placeholder": "Filtrer les tags…",
+    "no-matching-facets": "Aucune option correspondante"
   },
   "searchDemo": {
     "search-feature-upgrade": "Mise à niveau de la fonction de recherche",
@@ -442,7 +451,18 @@
     "settings": "installation",
     "close-settings": "Fermer les paramètres",
     "settings-tabs": "Configurer les onglets",
-    "preferences-label": "Préférences"
+    "preferences-label": "Préférences",
+    "ai-search": "IA et recherche",
+    "sync-data": "Synchronisation et données",
+    "workspace": "Espace de travail",
+    "diagnostics": "Diagnostics",
+    "extensions": "Extensions",
+    "search-placeholder": "Rechercher dans les paramètres...",
+    "search-settings": "Rechercher dans les paramètres",
+    "clear-search": "Effacer la recherche",
+    "search-results": "Résultats de recherche",
+    "no-search-results": "Aucun paramètre correspondant",
+    "select-section": "Sélectionner une section de paramètres"
   },
   "similarViewBanner": {
     "viewing-similar-repositories-of": "Affichage",
@@ -481,12 +501,13 @@
     "sorted-by-default-rules": "Trier par règles par défaut"
   },
   "syncModeChoiceModal": {
-    "choose-sync-scope": "Sélectionnez l'étendue de la synchronisation",
-    "what-should-be-synced-you-can-change-this-anytim": "Quelles données souhaitez-vous synchroniser ? Cette sélection peut être basculée à tout moment dans les paramètres.",
-    "starred-repos-only": "Synchronisez uniquement les référentiels étoiles",
-    "sync-all-your-starred-repositories-default-same": "Synchronisez tous vos référentiels favoris (par défaut, cohérent avec le comportement précédent).",
-    "starred-repos-lists": "Synchronisez l'entrepôt d'étoiles et la liste",
-    "also-fetch-your-lists-and-categorize-by-tags-unl": "En plus des entrepôts étoilés, vos listes (listes étoilées) seront également extraites et classées par balises ; les entrepôts avec des catégories déverrouillées seront automatiquement verrouillés."
+    "choose-sync-scope": "Choisir la portée de synchronisation",
+    "what-should-be-synced-you-can-change-this-anytim": "Choisissez ce que vous souhaitez importer depuis GitHub pour commencer. Vous pourrez le modifier à tout moment dans les Paramètres.",
+    "starred-repos-only": "Dépôts suivis par étoile uniquement",
+    "sync-all-your-starred-repositories-default-same": "Importer tous vos dépôts GitHub mis en favoris.",
+    "starred-repos-lists": "Dépôts mis en favoris et GitHub Lists",
+    "also-fetch-your-lists-and-categorize-by-tags-unl": "Importer vos dépôts mis en favoris ainsi que vos GitHub Lists sous forme de catégories et d’étiquettes.",
+    "close": "Fermer"
   },
   "updateChecker": {
     "you-are-already-using-the-latest-version": "C'est actuellement la dernière version !",
@@ -916,7 +937,22 @@
     "delete-release-summary-cache": "Supprimer le cache des résumés IA de Release",
     "release-summary-cache-deleted": "Cache des résumés IA de Release supprimé",
     "delete-release-summary-cache-confirm": "Cela supprimera tous les résumés IA de Release mis en cache localement. Ils seront régénérés lors de la prochaine demande.",
-    "release-summary-cache-storage": "Cache des résumés IA de Release"
+    "release-summary-cache-storage": "Cache des résumés IA de Release",
+    "subsections-label": "Sections de gestion des données",
+    "subtab-backup": "Sauvegarde et export",
+    "subtab-cache": "Nettoyage du cache",
+    "subtab-storage": "Flux et stockage",
+    "subtab-reset": "Réinitialisation complète",
+    "no-cleanup-needed": "Tout est propre. Aucun élément de cache superflu détecté.",
+    "cache-storage-section": "Stockage du cache",
+    "cleanup-old-releases-label": "Anciennes publications",
+    "cleanup-old-releases-desc": "Publications non mises à jour depuis plus de 90 jours",
+    "cleanup-discovery-cache-label": "Cache de la page Découverte",
+    "cleanup-discovery-cache-desc": "Dépôts mis en cache depuis Découverte, nettoyables en toute sécurité",
+    "cleanup-unanalyzed-repos-label": "Dépôts non analysés",
+    "cleanup-unanalyzed-repos-desc": "Dépôts qui n'ont pas encore été analysés par l'IA",
+    "cleanup-read-releases-label": "Marqueurs de publications lues",
+    "cleanup-read-releases-desc": "Marqueurs de lecture pour des publications supprimées, nettoyables sans risque"
   },
   "diagnosticLogsPanel": {
     "level": "niveau",

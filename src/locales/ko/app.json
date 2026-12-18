@@ -228,6 +228,7 @@
   "header": {
     "menu": "메뉴",
     "toggle-theme": "테마 전환",
+    "theme-cycle": "테마: {{current}} (클릭하여 {{next}} 모드로 전환)",
     "logout-confirmation": "로그아웃 확인",
     "logout": "로그아웃",
     "logout-only-clears-credentials-repositories-ai-a": "로그아웃 후에는 로그인 자격 증명만 지워집니다. 창고, AI 분석, 분류 등의 로컬 데이터는 유지됩니다. 토큰을 변경하고 동일한 GitHub 계정으로 다시 로그인하면 자동으로 상속됩니다. 모든 데이터를 완전히 삭제하려면 \"설정 → 데이터 관리\"로 이동하세요.",
@@ -365,7 +366,15 @@
     "show-only-repositories-pushed-within-the-last-12": "최근 12개월 이내에 푸시된 저장소만 표시",
     "pushed-in-12-months": "12개월 내 푸시",
     "show-only-repositories-without-a-declared-licens": "라이선스가 선언되지 않은 저장소만 표시",
-    "no-declared-license": "라이선스 미선언"
+    "no-declared-license": "라이선스 미선언",
+    "retry-search": "다시 시도",
+    "ai-settings": "AI 설정",
+    "dismiss-search-notice": "알림 닫기",
+    "show-all-count": "모두 보기 ({{count}})",
+    "show-less": "접기",
+    "filter-languages-placeholder": "언어 필터링…",
+    "filter-tags-placeholder": "태그 필터링…",
+    "no-matching-facets": "일치하는 항목이 없습니다"
   },
   "searchDemo": {
     "search-feature-upgrade": "검색 기능 업그레이드",
@@ -442,7 +451,18 @@
     "settings": "설정",
     "close-settings": "설정 닫기",
     "settings-tabs": "탭 설정",
-    "preferences-label": "환경설정"
+    "preferences-label": "환경설정",
+    "ai-search": "AI 및 검색",
+    "sync-data": "동기화 및 데이터",
+    "workspace": "작업 공간",
+    "diagnostics": "진단",
+    "extensions": "확장 기능",
+    "search-placeholder": "설정 검색...",
+    "search-settings": "설정 검색",
+    "clear-search": "검색 지우기",
+    "search-results": "검색 결과",
+    "no-search-results": "일치하는 설정이 없습니다",
+    "select-section": "설정 섹션 선택"
   },
   "similarViewBanner": {
     "viewing-similar-repositories-of": "보기",
@@ -482,11 +502,12 @@
   },
   "syncModeChoiceModal": {
     "choose-sync-scope": "동기화 범위 선택",
-    "what-should-be-synced-you-can-change-this-anytim": "어떤 데이터를 동기화하시겠습니까? 이 선택은 언제든지 설정에서 전환할 수 있습니다.",
-    "starred-repos-only": "스타 저장소만 동기화",
-    "sync-all-your-starred-repositories-default-same": "별표 표시된 모든 저장소를 동기화합니다(기본값, 이전 동작과 일치).",
-    "starred-repos-lists": "스타 창고 및 목록 동기화",
-    "also-fetch-your-lists-and-categorize-by-tags-unl": "별표 표시된 창고 외에도 목록(별표 표시된 목록)도 태그별로 가져와 분류됩니다. 잠금 해제된 카테고리가 있는 창고는 자동으로 잠깁니다."
+    "what-should-be-synced-you-can-change-this-anytim": "시작할 때 GitHub에서 가져올 항목을 선택하세요. 설정에서 언제든지 변경할 수 있습니다.",
+    "starred-repos-only": "스타 표시한 저장소만",
+    "sync-all-your-starred-repositories-default-same": "GitHub에서 스타 표시한 모든 저장소를 가져옵니다.",
+    "starred-repos-lists": "스타 표시한 저장소 및 GitHub Lists",
+    "also-fetch-your-lists-and-categorize-by-tags-unl": "스타 표시한 저장소와 GitHub Lists를 함께 가져와 카테고리 및 태그로 정리합니다.",
+    "close": "닫기"
   },
   "updateChecker": {
     "you-are-already-using-the-latest-version": "현재 최신버전입니다!",
@@ -916,7 +937,22 @@
     "delete-release-summary-cache": "Release AI 요약 캐시 삭제",
     "release-summary-cache-deleted": "Release AI 요약 캐시가 삭제되었습니다",
     "delete-release-summary-cache-confirm": "로컬에 캐시된 모든 Release AI 요약이 삭제됩니다. 이후 필요할 때 AI를 다시 호출하여 생성합니다.",
-    "release-summary-cache-storage": "Release AI 요약 캐시"
+    "release-summary-cache-storage": "Release AI 요약 캐시",
+    "subsections-label": "데이터 관리 섹션",
+    "subtab-backup": "백업 및 내보내기",
+    "subtab-cache": "캐시 정리",
+    "subtab-storage": "피드 및 저장소",
+    "subtab-reset": "전체 초기화",
+    "no-cleanup-needed": "상태가 깨끗합니다. 정리할 불필요한 캐시가 없습니다.",
+    "cache-storage-section": "캐시 저장소",
+    "cleanup-old-releases-label": "오래된 릴리스 기록",
+    "cleanup-old-releases-desc": "90일 이상 업데이트되지 않은 릴리스 기록",
+    "cleanup-discovery-cache-label": "탐색 페이지 캐시",
+    "cleanup-discovery-cache-desc": "탐색 페이지에 캐시된 저장소 데이터로 안전하게 삭제 가능",
+    "cleanup-unanalyzed-repos-label": "미분석 저장소",
+    "cleanup-unanalyzed-repos-desc": "아직 AI 분석이 완료되지 않은 저장소 수",
+    "cleanup-read-releases-label": "읽은 릴리스 표시",
+    "cleanup-read-releases-desc": "더 이상 존재하지 않는 릴리스의 읽음 표시로 안전하게 삭제 가능"
   },
   "diagnosticLogsPanel": {
     "level": "수준",

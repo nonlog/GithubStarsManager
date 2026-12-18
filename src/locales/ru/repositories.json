@@ -192,7 +192,17 @@
     "try-different-keywords-use-ai-search-for-semanti": "Попробуйте использовать разные ключевые слова, воспользуйтесь поиском AI для семантического соответствия или проверьте правописание.",
     "click-sync-to-load-your-starred-repositories": "Нажмите «Синхронизировать», чтобы загрузить избранный репозиторий.",
     "switch-to-another-category-or-sync-to-load-more": "Переключитесь на другие категории или используйте синхронизацию, чтобы загрузить больше складов.",
-    "clear-all-filters": "Очистить все фильтры"
+    "clear-all-filters": "Очистить все фильтры",
+    "load-your-starred-repositories": "Загрузите избранные репозитории",
+    "sync-stars-empty-description": "Синхронизируйте звёзды GitHub, чтобы распределять категории, искать с ИИ и отслеживать релизы.",
+    "sync-starred-repositories": "Синхронизировать избранные репозитории",
+    "syncing-starred-repositories": "Синхронизация избранных репозиториев…",
+    "sync-scope-label": "Область синхронизации: {{scope}}",
+    "sync-scope-stars-only": "Только избранные репозитории",
+    "sync-scope-stars-and-lists": "Избранные репозитории и GitHub Lists",
+    "change-scope": "Изменить область",
+    "foreground-keep-tab-open-hint": "Выполняется на переднем плане — не закрывайте вкладку и не переводите устройство в сон",
+    "clear-search-and-filters": "Очистить поиск и фильтры"
   },
   "useBulkRepositoryActions": {
     "unstar-confirmation": "Отменить звездное подтверждение",
@@ -234,7 +244,8 @@
     "ai-analysis-stopped-success-successcount-failed": "Анализ ИИ остановлен! Успех: {{successCount}}, Ошибка: {{failedCount}}",
     "ai-analysis-completed-success-successcount-faile": "Анализ ИИ завершен! Успех: {{successCount}}, Ошибка: {{failedCount}} (средний ответ: {{v3}} мс)",
     "bulk-ai-analysis-failed": "Пакетный анализ ИИ не удался",
-    "ai-analysis-failed-please-check-ai-configuration": "Анализ AI не удался, проверьте конфигурацию AI и сетевое соединение."
+    "ai-analysis-failed-please-check-ai-configuration": "Анализ AI не удался, проверьте конфигурацию AI и сетевое соединение.",
+    "foreground-execution-warning": "Примечание: анализ выполняется на переднем плане в браузере. Закрытие вкладки, переключение приложений или переход устройства в спящий режим остановит процесс. Обработанные репозитории сохраняются поэтапно, поэтому позже можно продолжить через «Анализировать непроанализированные»."
   },
   "useRepositoryCardActions": {
     "github-token-not-found-please-login-again": "Токен GitHub не найден. Войдите снова.",
@@ -282,7 +293,13 @@
     "sync-failed-please-check-your-network-connection": "Не удалось синхронизировать. Проверьте сетевое подключение или повторите попытку позже.",
     "list-sync-new-categories_one": " (создана {{count}} новая категория)",
     "list-sync-new-categories_other": " (создано {{count}} новых категорий)",
-    "list-sync-complete": "Синхронизировано списков: {{lists}} (создано категорий: {{newCount}})."
+    "list-sync-complete": "Синхронизировано списков: {{lists}} (создано категорий: {{newCount}}).",
+    "vector-fallback-unavailable": "Векторный поиск недоступен — показаны результаты по ключевым словам.",
+    "vector-fallback-embedding-failed": "Векторный поиск недоступен (ошибка сервиса эмбеддингов) — показаны результаты по ключевым словам.",
+    "vector-fallback-dense-failed": "Векторный поиск недоступен (ошибка векторного индекса) — показаны результаты по ключевым словам.",
+    "vector-fallback-no-matches": "Векторный поиск не нашёл семантических совпадений — показаны результаты по ключевым словам.",
+    "search-unexpected-error": "Поиск завершился с непредвиденной ошибкой. Попробуйте ещё раз.",
+    "retry": "Повторить"
   },
   "repositoryHealthPanel": {
     "activity": "Активность",

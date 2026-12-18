@@ -228,6 +228,7 @@
   "header": {
     "menu": "メニュー",
     "toggle-theme": "テーマを切り替える",
+    "theme-cycle": "テーマ：{{current}}（クリックして{{next}}に切り替え）",
     "logout-confirmation": "ログアウトの確認",
     "logout": "ログアウト",
     "logout-only-clears-credentials-repositories-ai-a": "ログアウト後にクリアされるのは、ログイン資格情報のみです。倉庫、AI 分析、分類などのローカル データは保持されます。トークンを変更して同じGitHubアカウントで再度ログインすると自動的に引き継がれます。すべてのデータを完全に消去するには、「設定→データ管理」に移動します。",
@@ -365,7 +366,15 @@
     "show-only-repositories-pushed-within-the-last-12": "過去12か月以内にプッシュされたリポジトリのみ表示",
     "pushed-in-12-months": "12か月以内にプッシュ",
     "show-only-repositories-without-a-declared-licens": "ライセンス未宣言のリポジトリのみ表示",
-    "no-declared-license": "ライセンス未宣言"
+    "no-declared-license": "ライセンス未宣言",
+    "retry-search": "再試行",
+    "ai-settings": "AI 設定",
+    "dismiss-search-notice": "通知を閉じる",
+    "show-all-count": "すべて表示 ({{count}})",
+    "show-less": "折りたたむ",
+    "filter-languages-placeholder": "言語を絞り込む…",
+    "filter-tags-placeholder": "タグを絞り込む…",
+    "no-matching-facets": "一致する項目がありません"
   },
   "searchDemo": {
     "search-feature-upgrade": "検索機能のアップグレード",
@@ -442,7 +451,18 @@
     "settings": "設定",
     "close-settings": "設定を閉じる",
     "settings-tabs": "タブを設定する",
-    "preferences-label": "環境設定"
+    "preferences-label": "環境設定",
+    "ai-search": "AI と検索",
+    "sync-data": "同期とデータ",
+    "workspace": "ワークスペース",
+    "diagnostics": "診断",
+    "extensions": "拡張機能",
+    "search-placeholder": "設定を検索...",
+    "search-settings": "設定を検索",
+    "clear-search": "検索をクリア",
+    "search-results": "検索結果",
+    "no-search-results": "一致する設定が見つかりません",
+    "select-section": "設定セクションを選択"
   },
   "similarViewBanner": {
     "viewing-similar-repositories-of": "見る",
@@ -481,12 +501,13 @@
     "sorted-by-default-rules": "デフォルトルールによる並べ替え"
   },
   "syncModeChoiceModal": {
-    "choose-sync-scope": "同期範囲の選択",
-    "what-should-be-synced-you-can-change-this-anytim": "どのデータを同期したいですか?この選択は、設定でいつでも切り替えることができます。",
-    "starred-repos-only": "スターリポジトリのみを同期する",
-    "sync-all-your-starred-repositories-default-same": "スター付きリポジトリをすべて同期します (デフォルト、以前の動作と一致します)。",
-    "starred-repos-lists": "スターウェアハウスとリストを同期する",
-    "also-fetch-your-lists-and-categorize-by-tags-unl": "スター付きウェアハウスに加えて、リスト (スター付きリスト) もタグによって取得され、分類されます。カテゴリがロックされていない倉庫は自動的にロックされます。"
+    "choose-sync-scope": "同期範囲を選択",
+    "what-should-be-synced-you-can-change-this-anytim": "最初に GitHub からインポートする内容を選んでください。設定からいつでも変更できます。",
+    "starred-repos-only": "スター済みリポジトリのみ",
+    "sync-all-your-starred-repositories-default-same": "GitHub でスターしたすべてのリポジトリをインポートします。",
+    "starred-repos-lists": "スター済みリポジトリと GitHub Lists",
+    "also-fetch-your-lists-and-categorize-by-tags-unl": "スター済みリポジトリと GitHub Lists をインポートし、カテゴリとタグとして整理します。",
+    "close": "閉じる"
   },
   "updateChecker": {
     "you-are-already-using-the-latest-version": "現在の最新バージョンです！",
@@ -916,7 +937,22 @@
     "delete-release-summary-cache": "Release AI 要約キャッシュを削除",
     "release-summary-cache-deleted": "Release AI 要約キャッシュを削除しました",
     "delete-release-summary-cache-confirm": "ローカルにキャッシュされたすべての Release AI 要約が削除されます。次回必要になった際に AI が再生成します。",
-    "release-summary-cache-storage": "Release AI 要約キャッシュ"
+    "release-summary-cache-storage": "Release AI 要約キャッシュ",
+    "subsections-label": "データ管理セクション",
+    "subtab-backup": "バックアップと出力",
+    "subtab-cache": "キャッシュ削除",
+    "subtab-storage": "フィードと保存領域",
+    "subtab-reset": "初期化と削除",
+    "no-cleanup-needed": "データはクリーンです。削除可能なキャッシュはありません。",
+    "cache-storage-section": "キャッシュ保存領域",
+    "cleanup-old-releases-label": "古いリリース履歴",
+    "cleanup-old-releases-desc": "90日以上更新されていないリリース履歴",
+    "cleanup-discovery-cache-label": "ディスカバリーキャッシュ",
+    "cleanup-discovery-cache-desc": "ディスカバリー画面のキャッシュデータ（安全に削除可能）",
+    "cleanup-unanalyzed-repos-label": "未分析のリポジトリ",
+    "cleanup-unanalyzed-repos-desc": "AIによる分析がまだ行われていないリポジトリ",
+    "cleanup-read-releases-label": "既読リリース記録",
+    "cleanup-read-releases-desc": "存在しないリリースの既読マーク（安全に削除可能）"
   },
   "diagnosticLogsPanel": {
     "level": "レベル",

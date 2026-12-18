@@ -4,9 +4,40 @@ import { RepositoryList } from './RepositoryList';
 import { useAppStore, getAllCategories } from '../store/useAppStore';
 import type { Category, Repository, SearchFilters, SimilarViewState } from '../types';
 
+const syncStarsMock = vi.fn().mockResolvedValue(undefined);
+
 vi.mock('../store/useAppStore', () => ({
   useAppStore: vi.fn(),
   getAllCategories: vi.fn(() => []),
+}));
+
+vi.mock('../features/repositories/hooks/useSearchActions', () => ({
+  useSearchActions: () => ({
+    syncStars: syncStarsMock,
+  }),
+}));
+
+vi.mock('./BatchStarImportDialog', () => ({
+  BatchStarImportDialog: ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) =>
+    isOpen ? (
+      <div data-testid="batch-star-import-dialog">
+        <button type="button" onClick={onClose}>Close batch star</button>
+      </div>
+    ) : null,
+}));
+
+const mockAnalysisJob = {
+  run: vi.fn(),
+  pause: vi.fn(),
+  resume: vi.fn(),
+  requestStop: vi.fn(),
+  isRunning: false,
+  isPaused: false,
+  progress: { current: 0, total: 0 },
+};
+
+vi.mock('../features/repositories/hooks/useRepositoryAnalysisJob', () => ({
+  useRepositoryAnalysisJob: () => mockAnalysisJob,
 }));
 
 vi.mock('../hooks/useDialog', () => ({
@@ -62,7 +93,9 @@ const storeState = {
   isLoading: false,
   setLoading: vi.fn(),
   updateRepository: vi.fn(),
+  updateRepositoriesMetadata: vi.fn(),
   deleteRepository: vi.fn(),
+  deleteRepositories: vi.fn(),
   language: 'zh' as const,
   customCategories: [],
   hiddenDefaultCategoryIds: [],
@@ -71,7 +104,12 @@ const storeState = {
   analysisProgress: { current: 0, total: 0 },
   setAnalysisProgress: vi.fn(),
   searchFilters,
+  setSearchFilters: vi.fn(),
+  isSyncingStars: false,
+  syncMode: 'stars' as 'stars' | 'stars-and-lists',
+  setSyncModeConfigured: vi.fn(),
   toggleReleaseSubscription: vi.fn(),
+  batchSubscribeReleases: vi.fn(),
   batchUnsubscribeReleases: vi.fn(),
   releaseSubscriptions: new Set<number>(),
   similarView: null as SimilarViewState | null,
@@ -88,7 +126,30 @@ beforeEach(() => {
   vi.clearAllMocks();
   storeState.repositoryViewMode = 'grid';
   storeState.similarView = null;
-  Object.assign(searchFilters, { query: '', sortBy: 'stars', sortOrder: 'desc' });
+  storeState.isSyncingStars = false;
+  storeState.syncMode = 'stars';
+  mockAnalysisJob.isRunning = false;
+  mockAnalysisJob.isPaused = false;
+  mockAnalysisJob.progress = { current: 0, total: 0 };
+  Object.assign(searchFilters, {
+    query: '',
+    tags: [],
+    languages: [],
+    platforms: [],
+    licenses: [],
+    sortBy: 'stars',
+    sortOrder: 'desc',
+    minStars: undefined,
+    maxStars: undefined,
+    isAnalyzed: undefined,
+    isSubscribed: undefined,
+    isEdited: undefined,
+    isCategoryLocked: undefined,
+    analysisFailed: undefined,
+    healthArchived: undefined,
+    healthRecentActivity: undefined,
+    healthHasLicense: undefined,
+  });
   mockUseAppStore.mockImplementation(((selector?: (state: unknown) => unknown) => (selector ? selector(storeState) : storeState)) as unknown as typeof useAppStore);
   Object.assign(mockUseAppStore, {
     getState: () => storeState,
@@ -280,5 +341,116 @@ describe('RepositoryList AI summary display toggle', () => {
     first.unmount();
     render(<RepositoryList repositories={[analyzedRepository]} selectedCategory="all" />);
     expect(screen.getByTestId('repository-card-10')).toHaveAttribute('data-show-ai', 'true');
+  });
+
+  it('shows the foreground execution hint while batch AI analysis progress is active', () => {
+    mockAnalysisJob.isRunning = false;
+    mockAnalysisJob.progress = { current: 0, total: 0 };
+    const { rerender } = render(<RepositoryList repositories={[plainRepository]} selectedCategory="all" />);
+    expect(screen.queryByText(/前台运行中/)).not.toBeInTheDocument();
+
+    mockAnalysisJob.isRunning = true;
+    mockAnalysisJob.progress = { current: 2, total: 10 };
+    rerender(<RepositoryList repositories={[plainRepository]} selectedCategory="all" />);
+    expect(screen.getByText(/前台运行中/)).toBeInTheDocument();
+  });
+});
+
+describe('RepositoryList actionable empty state', () => {
+  it('shows primary Sync Starred Repositories, secondary Star from links, and Change scope controls when unfiltered and empty', async () => {
+    render(<RepositoryList repositories={[]} selectedCategory="all" />);
+
+    const syncButton = screen.getByRole('button', { name: '同步星标仓库' });
+    expect(syncButton).toBeEnabled();
+    fireEvent.click(syncButton);
+    expect(syncStarsMock).toHaveBeenCalledTimes(1);
+
+    const starFromLinksButton = screen.getByRole('button', { name: '从链接批量 Star' });
+    fireEvent.click(starFromLinksButton);
+    expect(await screen.findByTestId('batch-star-import-dialog')).toBeInTheDocument();
+
+    const changeScopeButton = screen.getByRole('button', { name: '更改范围' });
+    fireEvent.click(changeScopeButton);
+    expect(storeState.setSyncModeConfigured).toHaveBeenCalledWith(false);
+  });
+
+  it('keeps BatchStarImportDialog mounted when repositories transitions from empty to non-empty', async () => {
+    const { rerender } = render(<RepositoryList repositories={[]} selectedCategory="all" />);
+
+    fireEvent.click(screen.getByRole('button', { name: '从链接批量 Star' }));
+    expect(await screen.findByTestId('batch-star-import-dialog')).toBeInTheDocument();
+
+    rerender(<RepositoryList repositories={[repository]} selectedCategory="all" />);
+    expect(await screen.findByTestId('batch-star-import-dialog')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close batch star' }));
+    expect(screen.queryByTestId('batch-star-import-dialog')).not.toBeInTheDocument();
+  });
+
+  it('disables the inline sync button and shows syncing feedback while isSyncingStars is true', () => {
+    storeState.isSyncingStars = true;
+    render(<RepositoryList repositories={[]} selectedCategory="all" />);
+
+    const syncingButton = screen.getByRole('button', { name: '正在同步星标仓库…' });
+    expect(syncingButton).toBeDisabled();
+  });
+
+  it('keeps the Clear all filters recovery action instead of first-run sync prompts when filters are active', () => {
+    searchFilters.languages = ['Rust'];
+    render(<RepositoryList repositories={[]} selectedCategory="all" />);
+
+    expect(screen.queryByRole('button', { name: '同步星标仓库' })).not.toBeInTheDocument();
+    const clearButton = screen.getByRole('button', { name: '清除搜索和筛选' });
+    fireEvent.click(clearButton);
+    expect(storeState.setSearchFilters).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('RepositoryList empty-state full reset', () => {
+  it.each([
+    ['healthArchived', { healthArchived: true }],
+    ['healthRecentActivity', { healthRecentActivity: true }],
+    ['healthHasLicense', { healthHasLicense: false }],
+    ['query', { query: 'nonexistent-keyword' }],
+  ] as const)('shows the reset button when only %s is active and clears all filters and query on click', (_label, activeOverride) => {
+    Object.assign(searchFilters, activeOverride);
+    const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
+
+    try {
+      render(<RepositoryList repositories={[]} selectedCategory="all" />);
+
+      const resetButton = screen.getByRole('button', { name: '清除搜索和筛选' });
+      expect(resetButton).toBeInTheDocument();
+
+      fireEvent.click(resetButton);
+
+      expect(storeState.setSearchFilters).toHaveBeenCalledWith({
+        query: '',
+        tags: [],
+        languages: [],
+        platforms: [],
+        licenses: [],
+        sortBy: 'stars',
+        sortOrder: 'desc',
+        minStars: undefined,
+        maxStars: undefined,
+        isAnalyzed: undefined,
+        isSubscribed: undefined,
+        isEdited: undefined,
+        isCategoryLocked: undefined,
+        analysisFailed: undefined,
+        healthArchived: undefined,
+        healthRecentActivity: undefined,
+        healthHasLicense: undefined,
+      });
+      expect(dispatchSpy).toHaveBeenCalledWith(expect.objectContaining({ type: 'gsm:reset-search-filters' }));
+    } finally {
+      dispatchSpy.mockRestore();
+    }
+  });
+
+  it('does not show the empty-state reset button when no query or filters are active', () => {
+    render(<RepositoryList repositories={[]} selectedCategory="all" />);
+    expect(screen.queryByRole('button', { name: '清除搜索和筛选' })).not.toBeInTheDocument();
   });
 });

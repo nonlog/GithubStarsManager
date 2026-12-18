@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SearchBar } from './SearchBar';
 import { useAppStore } from '../store/useAppStore';
-import { defaultReleaseSourceSettings, type ReleaseSourceSettings, type Repository, type SearchFilters } from '../types';
+import { isRepoCustomized } from '../utils/repoUtils';
+import { defaultReleaseSourceSettings, type EmbeddingConfig, type ReleaseSourceSettings, type Repository, type SearchFilters } from '../types';
 import {
   CUSTOM_RELEASE_SOURCE_ID,
   STARRED_RELEASE_SOURCE_ID,
@@ -14,6 +15,14 @@ const runVectorSearchPipeline = vi.hoisted(() => vi.fn());
 vi.mock('../services/vectorSearchPipeline', () => ({
   runVectorSearchPipeline,
 }));
+
+vi.mock('../utils/repoUtils', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../utils/repoUtils')>();
+  return {
+    ...actual,
+    isRepoCustomized: vi.fn(actual.isRepoCustomized),
+  };
+});
 
 vi.mock('../store/useAppStore', () => ({
   useAppStore: vi.fn(),
@@ -105,7 +114,7 @@ const baseStoreState = () => ({
   defaultCategoryOverrides: {},
   vectorSearchConfig: { enabled: false, workerUrl: '', authToken: '', embeddingConfigId: '', indexMode: 'readme' as const, readmeMaxChars: 6000 },
   vectorSearchStatus: { connected: false, vectorCount: 0, dimensions: 0 },
-  embeddingConfigs: [],
+  embeddingConfigs: [] as EmbeddingConfig[],
 });
 
 const mockUseAppStore = vi.mocked(useAppStore);
@@ -757,5 +766,628 @@ describe('SearchBar', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('defers statusStats and skips isRepoCustomized while the filter drawer is closed, then computes exact counts on open', () => {
+    const mockedIsRepoCustomized = vi.mocked(isRepoCustomized);
+    const repo1 = createRepository({
+      id: 1,
+      name: 'edited-analyzed',
+      full_name: 'owner/edited-analyzed',
+      analyzed_at: '2025-01-01T00:00:00Z',
+      analysis_failed: false,
+      custom_description: 'Custom user note',
+      category_locked: true,
+    });
+    const repo2 = createRepository({
+      id: 2,
+      name: 'failed-repo',
+      full_name: 'owner/failed-repo',
+      analyzed_at: '2025-01-02T00:00:00Z',
+      analysis_failed: true,
+      category_locked: false,
+    });
+    const repo3 = createRepository({
+      id: 3,
+      name: 'pending-repo',
+      full_name: 'owner/pending-repo',
+      analyzed_at: undefined,
+      category_locked: false,
+    });
+
+    const storeState = createStoreState({
+      repositories: [repo1, repo2],
+      releaseSubscriptions: new Set([1]),
+    });
+    currentState = storeState;
+    mockUseAppStore.mockImplementation(((selector?: (state: unknown) => unknown) => (selector ? selector(storeState) : storeState)) as unknown as typeof useAppStore);
+
+    const { rerender, container } = render(<SearchBar />);
+    expect(mockedIsRepoCustomized).not.toHaveBeenCalled();
+
+    // Repository updates while drawer is closed must still not run isRepoCustomized
+    storeState.repositories = [repo1, repo2, repo3];
+    rerender(<SearchBar />);
+    expect(mockedIsRepoCustomized).not.toHaveBeenCalled();
+
+    // Opening the filter drawer computes statusStats and displays exact counts
+    const filterToggle = container.querySelector('button[aria-controls="advanced-filters-panel"]');
+    expect(filterToggle).not.toBeNull();
+    fireEvent.click(filterToggle as HTMLElement);
+
+    expect(mockedIsRepoCustomized).toHaveBeenCalledTimes(3);
+    const panel = container.querySelector('#advanced-filters-panel');
+    expect(panel).not.toBeNull();
+
+    const getStatusChipCount = (label: string) => {
+      const chip = Array.from(panel?.querySelectorAll('button') ?? []).find((btn) =>
+        btn.textContent?.includes(label)
+      );
+      expect(chip, `Missing status chip for "${label}"`).toBeTruthy();
+      return chip?.textContent;
+    };
+
+    // Expected counts across [repo1, repo2, repo3]:
+    // analyzed=1, notAnalyzed=1, failed=1, subscribed=1, notSubscribed=2, edited=1, locked=1, notLocked=2
+    expect(getStatusChipCount('已AI分析')).toContain('(1)');
+    expect(getStatusChipCount('未AI分析')).toContain('(1)');
+    expect(getStatusChipCount('分析失败')).toContain('(1)');
+    expect(getStatusChipCount('已订阅 Release')).toContain('(1)');
+    expect(getStatusChipCount('未订阅 Release')).toContain('(2)');
+    expect(getStatusChipCount('已自定义')).toContain('(1)');
+    expect(getStatusChipCount('分类已锁定')).toContain('(1)');
+    expect(getStatusChipCount('分类未锁定')).toContain('(2)');
+
+    // Updating repositories while the drawer is open recomputes statusStats and updates counts
+    const repo4 = createRepository({
+      id: 4,
+      name: 'edited-pending',
+      full_name: 'owner/edited-pending',
+      analyzed_at: undefined,
+      custom_tags: ['manual'],
+      category_locked: true,
+    });
+    mockedIsRepoCustomized.mockClear();
+    storeState.repositories = [repo1, repo2, repo3, repo4];
+    rerender(<SearchBar />);
+
+    expect(mockedIsRepoCustomized).toHaveBeenCalledTimes(4);
+    expect(getStatusChipCount('已AI分析')).toContain('(1)');
+    expect(getStatusChipCount('未AI分析')).toContain('(2)');
+    expect(getStatusChipCount('分析失败')).toContain('(1)');
+    expect(getStatusChipCount('已订阅 Release')).toContain('(1)');
+    expect(getStatusChipCount('未订阅 Release')).toContain('(3)');
+    expect(getStatusChipCount('已自定义')).toContain('(2)');
+    expect(getStatusChipCount('分类已锁定')).toContain('(2)');
+    expect(getStatusChipCount('分类未锁定')).toContain('(2)');
+
+    // Closing the drawer and updating repositories again must not invoke isRepoCustomized
+    fireEvent.click(filterToggle as HTMLElement);
+    expect(container.querySelector('#advanced-filters-panel')).toBeNull();
+    mockedIsRepoCustomized.mockClear();
+    storeState.repositories = [repo1, repo2];
+    rerender(<SearchBar />);
+    expect(mockedIsRepoCustomized).not.toHaveBeenCalled();
+  });
+
+  it('shows inline fallback warning banner with Retry, AI Settings, and Dismiss controls and hides AI semantic mode strip', async () => {
+    const setCurrentView = vi.fn();
+    const repo = createRepository({ id: 1, name: 'ollama', full_name: 'ollama/ollama', description: 'local llm runner' });
+    const storeState = createStoreState({
+      repositories: [repo],
+      vectorSearchConfig: {
+        enabled: true,
+        workerUrl: 'https://worker.example',
+        authToken: 'token',
+        embeddingConfigId: 'emb-1',
+        indexMode: 'readme',
+        readmeMaxChars: 6000,
+      },
+      embeddingConfigs: [{
+        id: 'emb-1',
+        name: 'Test Emb',
+        apiType: 'openai-compatible',
+        baseUrl: 'https://emb.example/v1',
+        apiKey: 'key',
+        model: 'text-embedding',
+        dimensions: 1536,
+        isActive: true,
+      }],
+    });
+    (storeState as Record<string, unknown>).setCurrentView = setCurrentView;
+    storeState.setSearchFilters = vi.fn((filters: Partial<SearchFilters>) => {
+      storeState.searchFilters = { ...storeState.searchFilters, ...filters };
+    });
+    currentState = storeState;
+    mockUseAppStore.mockImplementation(((selector?: (state: unknown) => unknown) => (selector ? selector(storeState) : storeState)) as unknown as typeof useAppStore);
+
+    runVectorSearchPipeline
+      .mockResolvedValueOnce({
+        repositories: [],
+        scoreMap: new Map(),
+        diagnostics: {},
+        degradation: {
+          degraded: true,
+          fallbackToKeyword: true,
+          reason: 'embedding_failed',
+          rawEmbeddingFailed: true,
+          idealEmbeddingFailed: false,
+          rawDenseFailed: false,
+          idealDenseFailed: false,
+          emptyFusedRecall: true,
+        },
+      })
+      .mockResolvedValueOnce({
+        repositories: [repo],
+        scoreMap: new Map([['1', 1]]),
+        diagnostics: {},
+        degradation: {
+          degraded: false,
+          fallbackToKeyword: false,
+          reason: null,
+          rawEmbeddingFailed: false,
+          idealEmbeddingFailed: false,
+          rawDenseFailed: false,
+          idealDenseFailed: false,
+          emptyFusedRecall: false,
+        },
+      });
+
+    const { rerender } = render(<SearchBar />);
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: 'local llm runner' } });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'AI搜索' }));
+    });
+    rerender(<SearchBar />);
+
+    const statusBanner = screen.getByRole('status');
+    expect(statusBanner).toHaveTextContent('向量搜索不可用（向量模型请求失败），已切换为关键词搜索结果。');
+    expect(screen.queryByText('AI语义搜索模式 - 智能匹配和排序')).not.toBeInTheDocument();
+
+    // Clicking AI Settings routes directly to the Vector Search tab on fallback
+    sessionStorage.removeItem('gsm:pending-settings-tab');
+    const navigateEvents: Array<string | undefined> = [];
+    const onNavigateTab = (event: Event) => {
+      navigateEvents.push((event as CustomEvent<{ tab?: string }>).detail?.tab);
+    };
+    window.addEventListener('gsm:navigate-to-settings-tab', onNavigateTab);
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'AI 设置' }));
+      expect(sessionStorage.getItem('gsm:pending-settings-tab')).toBe('vectorSearch');
+      expect(setCurrentView).toHaveBeenCalledWith('settings');
+      expect(navigateEvents).toEqual(['vectorSearch']);
+    } finally {
+      window.removeEventListener('gsm:navigate-to-settings-tab', onNavigateTab);
+      sessionStorage.removeItem('gsm:pending-settings-tab');
+    }
+
+    // Clicking Retry re-runs aiSearch and clears banner on vector success
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    });
+    rerender(<SearchBar />);
+
+    expect(runVectorSearchPipeline).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('clears the fallback banner when dismissed or when the search query is cleared', async () => {
+    const repo = createRepository({ id: 1, name: 'ollama', full_name: 'ollama/ollama' });
+    const storeState = createStoreState({
+      repositories: [repo],
+      vectorSearchConfig: {
+        enabled: true,
+        workerUrl: 'https://worker.example',
+        authToken: 'token',
+        embeddingConfigId: 'emb-1',
+        indexMode: 'readme',
+        readmeMaxChars: 6000,
+      },
+      embeddingConfigs: [{
+        id: 'emb-1',
+        name: 'Test Emb',
+        apiType: 'openai-compatible',
+        baseUrl: 'https://emb.example/v1',
+        apiKey: 'key',
+        model: 'text-embedding',
+        dimensions: 1536,
+        isActive: true,
+      }],
+    });
+    storeState.setSearchFilters = vi.fn((filters: Partial<SearchFilters>) => {
+      storeState.searchFilters = { ...storeState.searchFilters, ...filters };
+    });
+    currentState = storeState;
+    mockUseAppStore.mockImplementation(((selector?: (state: unknown) => unknown) => (selector ? selector(storeState) : storeState)) as unknown as typeof useAppStore);
+
+    runVectorSearchPipeline.mockResolvedValue({
+      repositories: [],
+      scoreMap: new Map(),
+      diagnostics: {},
+      degradation: {
+        degraded: true,
+        fallbackToKeyword: true,
+        reason: 'empty_recall',
+        rawEmbeddingFailed: false,
+        idealEmbeddingFailed: false,
+        rawDenseFailed: false,
+        idealDenseFailed: false,
+        emptyFusedRecall: true,
+      },
+    });
+
+    render(<SearchBar />);
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: 'ollama' } });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'AI搜索' }));
+    });
+    expect(screen.getByRole('status')).toBeInTheDocument();
+
+    // Dismiss button clears banner
+    fireEvent.click(screen.getByRole('button', { name: '关闭提示' }));
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    // Trigger again and edit the search query (non-empty) -> clears stale banner
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'AI搜索' }));
+    });
+    expect(screen.getByRole('status')).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: 'ollama-v2' } });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    // Trigger again and clear search input
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'AI搜索' }));
+    });
+    expect(screen.getByRole('status')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '清除搜索' }));
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('shows inline error banner when aiSearch encounters an unexpected non-abort error', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const repo = createRepository({ id: 1, name: 'ollama', full_name: 'ollama/ollama' });
+      const storeState = createStoreState({
+        repositories: [repo],
+        setSearchResults: vi.fn(() => {
+          throw new Error('store crash');
+        }),
+      });
+      currentState = storeState;
+      mockUseAppStore.mockImplementation(((selector?: (state: unknown) => unknown) => (selector ? selector(storeState) : storeState)) as unknown as typeof useAppStore);
+
+      render(<SearchBar />);
+      const input = screen.getByRole('textbox');
+      fireEvent.change(input, { target: { value: 'ollama' } });
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'AI搜索' }));
+      });
+
+      const errorBanner = screen.getByRole('alert');
+      expect(errorBanner).toHaveTextContent('搜索遇到意外错误，请重试。');
+      expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
+      expect(screen.queryByText('AI语义搜索模式 - 智能匹配和排序')).not.toBeInTheDocument();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('renders a compact two-row toolbar with drawer trigger and More overflow menu below 1024px', async () => {
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+    const onOpenMobileDrawer = vi.fn();
+    const onShowAISummaryChange = vi.fn();
+    const onAnalyze = vi.fn();
+    const setRepositoryViewMode = vi.fn();
+
+    const storeState = {
+      ...createStoreState({
+        searchFilters: { ...defaultSearchFilters, languages: ['TypeScript'] },
+      }),
+      repositoryViewMode: 'grid' as const,
+      setRepositoryViewMode,
+    };
+    currentState = storeState;
+    mockUseAppStore.mockImplementation(((selector?: (state: unknown) => unknown) => (selector ? selector(storeState) : storeState)) as unknown as typeof useAppStore);
+
+    try {
+      render(
+        <SearchBar
+          onOpenMobileDrawer={onOpenMobileDrawer}
+          activeCategoryLabel="AI Tools"
+          hasActiveCategoryFilter
+          showAISummary
+          onShowAISummaryChange={onShowAISummaryChange}
+          mobileAnalysisActions={{
+            totalCount: 4,
+            unanalyzedCount: 2,
+            failedCount: 1,
+            hasAnalyzedRepos: true,
+            isLoading: false,
+            progress: { current: 0, total: 0 },
+            onAnalyze,
+          }}
+        />
+      );
+
+      expect(screen.getByTestId('mobile-repositories-toolbar')).toBeInTheDocument();
+
+      // Row 1: drawer trigger displays active category label and active filter count badge
+      const drawerTrigger = screen.getByRole('button', { name: /AI Tools/ });
+      expect(drawerTrigger).toHaveTextContent('AI Tools');
+      expect(drawerTrigger).toHaveTextContent('1');
+      fireEvent.click(drawerTrigger);
+      expect(onOpenMobileDrawer).toHaveBeenCalledTimes(1);
+
+      // Row 2: More menu exposes AI Search, Star from links, AI Analysis, Display radio toggle, and Grid/List switch
+      const moreButton = screen.getByRole('button', { name: '更多操作' });
+      fireEvent.pointerDown(moreButton);
+      fireEvent.click(moreButton);
+
+      expect(await screen.findByText('AI搜索')).toBeInTheDocument();
+      expect(screen.getByText('从链接批量 Star')).toBeInTheDocument();
+      expect(screen.getByText('分析全部（4）')).toBeInTheDocument();
+      expect(screen.getByText('原始描述')).toBeInTheDocument();
+      expect(screen.getByText('单列列表')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByText('分析全部（4）'));
+      expect(onAnalyze).toHaveBeenCalledWith(false);
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth });
+    }
+  });
+
+  it('triggers AI search from the mobile More menu and displays the fallback banner below 1024px', async () => {
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+    const repo = createRepository({ id: 1, name: 'ollama', full_name: 'ollama/ollama' });
+    const storeState = createStoreState({
+      repositories: [repo],
+      vectorSearchConfig: {
+        enabled: true,
+        workerUrl: 'https://worker.example',
+        authToken: 'token',
+        embeddingConfigId: 'emb-1',
+        indexMode: 'readme',
+        readmeMaxChars: 6000,
+      },
+      embeddingConfigs: [{
+        id: 'emb-1',
+        name: 'Test Emb',
+        apiType: 'openai-compatible',
+        baseUrl: 'https://emb.example/v1',
+        apiKey: 'key',
+        model: 'text-embedding',
+        dimensions: 1536,
+        isActive: true,
+      }],
+    });
+    storeState.setSearchFilters = vi.fn((filters: Partial<SearchFilters>) => {
+      storeState.searchFilters = { ...storeState.searchFilters, ...filters };
+    });
+    currentState = storeState;
+    mockUseAppStore.mockImplementation(((selector?: (state: unknown) => unknown) => (selector ? selector(storeState) : storeState)) as unknown as typeof useAppStore);
+
+    runVectorSearchPipeline.mockResolvedValueOnce({
+      repositories: [],
+      scoreMap: new Map(),
+      diagnostics: {},
+      degradation: {
+        degraded: true,
+        fallbackToKeyword: true,
+        reason: 'embedding_failed',
+        rawEmbeddingFailed: true,
+        idealEmbeddingFailed: false,
+        rawDenseFailed: false,
+        idealDenseFailed: false,
+        emptyFusedRecall: true,
+      },
+    });
+
+    try {
+      const { rerender } = render(<SearchBar />);
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'local llm runner' } });
+
+      const moreButton = screen.getByRole('button', { name: '更多操作' });
+      fireEvent.pointerDown(moreButton);
+      fireEvent.click(moreButton);
+
+      const aiSearchItem = await screen.findByText('AI搜索');
+      await act(async () => {
+        fireEvent.click(aiSearchItem);
+      });
+      rerender(<SearchBar />);
+
+      expect(runVectorSearchPipeline).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('status')).toHaveTextContent('向量搜索不可用（向量模型请求失败），已切换为关键词搜索结果。');
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth });
+    }
+  });
+
+  it('sorts languages and tags by frequency descending with counts, expands with inline filter, and keeps selected overflow visible', () => {
+    const languageNames = [
+      'Lang01', 'Lang02', 'Lang03', 'Lang04', 'Lang05', 'Lang06',
+      'Lang07', 'Lang08', 'Lang09', 'Lang10', 'Lang11', 'Lang12',
+      'Lang13', 'Zig',
+    ];
+    const tagNames = Array.from({ length: 17 }, (_, i) => `tag-${String(i + 1).padStart(2, '0')}`);
+
+    const repositories: Repository[] = [];
+    let nextId = 1;
+    // Give earlier languages higher counts so Lang01..Lang12 are top 12, Lang13 & Zig have count 1.
+    languageNames.forEach((lang, index) => {
+      const count = index < 12 ? 14 - index : 1;
+      for (let i = 0; i < count; i++) {
+        repositories.push(createRepository({
+          id: nextId++,
+          name: `repo-${nextId}`,
+          full_name: `owner/repo-${nextId}`,
+          language: lang,
+          topics: index === 0 ? tagNames.slice(0, 15) : [tagNames[index % tagNames.length]],
+          custom_tags: index === 13 ? ['tag-16', 'tag-17'] : [],
+        }));
+      }
+    });
+
+    const storeState = createStoreState({
+      repositories,
+      searchFilters: {
+        ...defaultSearchFilters,
+        languages: ['Zig'],
+      },
+    });
+    const setSearchFilters = vi.fn((filters: Partial<SearchFilters>) => {
+      storeState.searchFilters = { ...storeState.searchFilters, ...filters };
+    });
+    storeState.setSearchFilters = setSearchFilters;
+    currentState = storeState;
+    mockUseAppStore.mockImplementation(((selector?: (state: typeof storeState) => unknown) => (selector ? selector(storeState) : storeState)) as unknown as typeof useAppStore);
+
+    render(<SearchBar />);
+    fireEvent.click(screen.getByRole('button', { name: /过滤器/ }));
+
+    // Top language has highest count (14) and selected overflow language ('Zig') stays visible while collapsed
+    expect(screen.getByRole('button', { name: /Lang01.*\(14\)/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Zig.*\(1\)/ })).toHaveAttribute('aria-pressed', 'true');
+    // Unselected 13th language is hidden until expanded
+    expect(screen.queryByRole('button', { name: /Lang13/ })).not.toBeInTheDocument();
+
+    // Expand Programming Languages
+    const showAllLangs = screen.getByRole('button', { name: '展开全部 (14)' });
+    fireEvent.click(showAllLangs);
+
+    expect(screen.getByRole('button', { name: /Lang13.*\(1\)/ })).toBeInTheDocument();
+    const langFilterInput = screen.getByPlaceholderText('筛选语言…');
+    fireEvent.change(langFilterInput, { target: { value: 'zig' } });
+    expect(screen.getByRole('button', { name: /Zig.*\(1\)/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Lang01/ })).not.toBeInTheDocument();
+
+    // Collapse back with Show less
+    fireEvent.click(screen.getByRole('button', { name: '收起' }));
+    expect(screen.queryByPlaceholderText('筛选语言…')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Zig.*\(1\)/ })).toBeInTheDocument();
+
+    // Tags section shows Show all (17) and reveals inline tag filter when expanded
+    const showAllTags = screen.getByRole('button', { name: '展开全部 (17)' });
+    fireEvent.click(showAllTags);
+    const tagFilterInput = screen.getByPlaceholderText('筛选标签…');
+    fireEvent.change(tagFilterInput, { target: { value: 'tag-17' } });
+    expect(screen.getByRole('button', { name: /tag-17.*\(1\)/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /tag-01/ })).not.toBeInTheDocument();
+  });
+
+  it('hides the Status Filters heading when repositories is empty and no status filter is active', () => {
+    currentState = createStoreState({
+      repositories: [],
+      searchFilters: { ...defaultSearchFilters },
+    });
+    mockUseAppStore.mockImplementation(((selector?: (state: unknown) => unknown) => (selector ? selector(currentState) : currentState)) as unknown as typeof useAppStore);
+
+    render(<SearchBar />);
+    fireEvent.click(screen.getByRole('button', { name: /过滤器/ }));
+
+    expect(screen.queryByText('状态过滤')).not.toBeInTheDocument();
+  });
+
+  it('clears the visible search input when searchFilters.query is externally reset to empty', () => {
+    const storeState = createStoreState({
+      searchFilters: {
+        ...defaultSearchFilters,
+        query: 'react',
+      },
+    });
+    currentState = storeState;
+    mockUseAppStore.mockImplementation(((selector?: (state: typeof storeState) => unknown) => (selector ? selector(storeState) : storeState)) as unknown as typeof useAppStore);
+
+    const { rerender } = render(<SearchBar />);
+    const input = screen.getByRole('textbox');
+    expect(input).toHaveValue('react');
+
+    // Even if user modified the input locally before an external reset fires
+    fireEvent.change(input, { target: { value: 'react-query' } });
+    expect(input).toHaveValue('react-query');
+
+    // External reset clears searchFilters.query
+    storeState.searchFilters = { ...defaultSearchFilters, query: '' };
+    rerender(<SearchBar />);
+
+    expect(input).toHaveValue('');
+  });
+
+  it('clears an active fallback banner when external search reset fires or stored query clears', async () => {
+    const repo = createRepository({ id: 1, name: 'ollama', full_name: 'ollama/ollama' });
+    const storeState = createStoreState({
+      repositories: [repo],
+      vectorSearchConfig: {
+        enabled: true,
+        workerUrl: 'https://worker.example',
+        authToken: 'token',
+        embeddingConfigId: 'emb-1',
+        indexMode: 'readme',
+        readmeMaxChars: 6000,
+      },
+      embeddingConfigs: [{
+        id: 'emb-1',
+        name: 'Test Emb',
+        apiType: 'openai-compatible',
+        baseUrl: 'https://emb.example/v1',
+        apiKey: 'key',
+        model: 'text-embedding',
+        dimensions: 1536,
+        isActive: true,
+      }],
+    });
+    storeState.setSearchFilters = vi.fn((filters: Partial<SearchFilters>) => {
+      storeState.searchFilters = { ...storeState.searchFilters, ...filters };
+    });
+    currentState = storeState;
+    mockUseAppStore.mockImplementation(((selector?: (state: unknown) => unknown) => (selector ? selector(storeState) : storeState)) as unknown as typeof useAppStore);
+
+    runVectorSearchPipeline.mockResolvedValue({
+      repositories: [],
+      scoreMap: new Map(),
+      diagnostics: {},
+      degradation: {
+        degraded: true,
+        fallbackToKeyword: true,
+        reason: 'embedding_failed',
+        rawEmbeddingFailed: true,
+        idealEmbeddingFailed: false,
+        rawDenseFailed: false,
+        idealDenseFailed: false,
+        emptyFusedRecall: true,
+      },
+    });
+
+    const { rerender } = render(<SearchBar />);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'ollama' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'AI搜索' }));
+    });
+    expect(screen.getByRole('status')).toBeInTheDocument();
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent('gsm:reset-search-filters'));
+    });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'ollama' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'AI搜索' }));
+    });
+    expect(screen.getByRole('status')).toBeInTheDocument();
+
+    storeState.searchFilters = { ...defaultSearchFilters, query: '' };
+    rerender(<SearchBar />);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 });

@@ -2,9 +2,10 @@ import React, { Suspense, useEffect, useLayoutEffect, useMemo, useCallback, useD
 import { LoginScreen } from './components/LoginScreen';
 import { Header } from './components/Header';
 import { SearchBar } from './components/SearchBar';
-import { RepositoryList } from './components/RepositoryList';
+import { RepositoryList, type MobileRepositoryAnalysisActions } from './components/RepositoryList';
 import { CategorySidebar } from './components/CategorySidebar';
 import { WorkspacePageHeader } from './components/WorkspacePageHeader';
+import { useIsMobile } from './hooks/useIsMobile';
 
 import { DebugModeIndicator } from './components/DebugModeIndicator';
 
@@ -76,8 +77,11 @@ const ViewLoadingFallback: React.FC = () => (
 // 懒视图只保留错误边界。Suspense 上移到 App 视图容器的外层：这样懒模块
 // 加载期间整个淡入容器都不挂载，动画在目标内容真正提交时才开始播放，
 // 而不是先在 loading 占位上播完。
-const LazyViewBoundary: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <ErrorBoundary>{children}</ErrorBoundary>
+const LazyViewBoundary: React.FC<{ children: React.ReactNode; resetKey?: string | number }> = ({
+  children,
+  resetKey,
+}) => (
+  <ErrorBoundary scope="view" resetKey={resetKey}>{children}</ErrorBoundary>
 );
 
 /**
@@ -151,6 +155,16 @@ const RepositoriesView = React.memo(({
   const [sidebarWidth, setSidebarWidth] = useState<number>(readPersistedSidebarWidth);
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
   const resizeCleanupRef = useRef<(() => void) | null>(null);
+  const isMobile = useIsMobile();
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [showAISummary, setShowAISummary] = useState(true);
+  const [mobileAnalysisActions, setMobileAnalysisActions] = useState<MobileRepositoryAnalysisActions | undefined>(undefined);
+
+  useEffect(() => {
+    if (!isMobile && mobileDrawerOpen) {
+      setMobileDrawerOpen(false);
+    }
+  }, [isMobile, mobileDrawerOpen]);
 
   useEffect(() => () => {
     resizeCleanupRef.current?.();
@@ -242,6 +256,9 @@ const RepositoriesView = React.memo(({
   const listRepositories = similarView?.active
     ? similarView.similarResults
     : (isActive ? searchResults : repositories);
+  const currentCategoryTitle = selectedCategory === 'all'
+    ? t('categorySidebar.all-repositories')
+    : currentCategory?.name ?? t('categorySidebar.all-repositories');
 
   return (
     <div
@@ -252,6 +269,8 @@ const RepositoriesView = React.memo(({
         repositories={repositories}
         selectedCategory={selectedCategory}
         onCategorySelect={onCategorySelect}
+        mobileOpen={mobileDrawerOpen}
+        onMobileOpenChange={setMobileDrawerOpen}
       />
       <div
         role="separator"
@@ -272,33 +291,68 @@ const RepositoriesView = React.memo(({
           }`}
         />
       </div>
-      <div className="workspace-content app-workspace-content flex flex-col !p-0 lg:!py-2 lg:!pr-2.5 lg:!pl-0">
-        <div className="min-w-0 flex-1 space-y-4 px-4 py-4 sm:px-5">
-          <WorkspacePageHeader
-            eyebrow={t('categorySidebar.workspace-label')}
-            section={t('header.menu-repositories')}
-            title={selectedCategory === 'all'
-              ? t('categorySidebar.all-repositories')
-              : currentCategory?.name ?? t('categorySidebar.all-repositories')}
-            meta={(
-              <div className="flex items-center gap-2 text-label-sm text-tertiary tabular-nums">
-                <span>{t('categorySidebar.repository-count', { count: currentCategoryRepositories.length })}</span>
-                {analyzedRepositoryCount > 0 && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span>{t('searchResultStats.ai-analyzed-count', { count: analyzedRepositoryCount })}</span>
-                  </>
-                )}
+      <div className={`workspace-content app-workspace-content flex flex-col !p-0 lg:!py-2 lg:!pr-2.5 lg:!pl-0 ${isMobile ? '!gap-0' : ''}`}>
+        {isMobile ? (
+          <>
+            <div className="sticky top-[44px] z-30 border-b border-subtle bg-navigator/95 px-3 pt-1.5 pb-2 backdrop-blur-sm">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <h1 className="m-0 flex min-w-0 items-baseline gap-1.5 truncate text-[15px] font-semibold leading-5 tracking-[-0.011em] text-foreground">
+                  <span className="truncate">{currentCategoryTitle}</span>
+                  <span className="shrink-0 text-label-sm font-normal text-tertiary" aria-hidden="true">·</span>
+                  <span className="shrink-0 text-label-sm font-normal text-tertiary tabular-nums">
+                    {currentCategoryRepositories.length}
+                  </span>
+                </h1>
               </div>
-            )}
-          />
-          <SearchBar />
-          <RepositoryList
-            repositories={listRepositories}
-            selectedCategory={similarView?.active ? 'all' : selectedCategory}
-            isPreSorted={isActive && !similarView?.active && searchResults !== repositories}
-          />
-        </div>
+              <SearchBar
+                onOpenMobileDrawer={() => setMobileDrawerOpen(true)}
+                isMobileDrawerOpen={mobileDrawerOpen}
+                activeCategoryLabel={currentCategoryTitle}
+                hasActiveCategoryFilter={selectedCategory !== 'all'}
+                showAISummary={showAISummary}
+                onShowAISummaryChange={setShowAISummary}
+                mobileAnalysisActions={mobileAnalysisActions}
+              />
+            </div>
+            <div className="min-w-0 flex-1 px-3 pt-2.5 pb-4">
+              <RepositoryList
+                repositories={listRepositories}
+                selectedCategory={similarView?.active ? 'all' : selectedCategory}
+                isPreSorted={isActive && !similarView?.active && searchResults !== repositories}
+                showAISummary={showAISummary}
+                onShowAISummaryChange={setShowAISummary}
+                onMobileAnalysisActionsChange={setMobileAnalysisActions}
+              />
+            </div>
+          </>
+        ) : (
+          <div className="min-w-0 flex-1 space-y-4 px-4 py-4 sm:px-5">
+            <WorkspacePageHeader
+              eyebrow={t('categorySidebar.workspace-label')}
+              section={t('header.menu-repositories')}
+              title={currentCategoryTitle}
+              meta={(
+                <div className="flex items-center gap-2 text-label-sm text-tertiary tabular-nums">
+                  <span>{t('categorySidebar.repository-count', { count: currentCategoryRepositories.length })}</span>
+                  {analyzedRepositoryCount > 0 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>{t('searchResultStats.ai-analyzed-count', { count: analyzedRepositoryCount })}</span>
+                    </>
+                  )}
+                </div>
+              )}
+            />
+            <SearchBar />
+            <RepositoryList
+              repositories={listRepositories}
+              selectedCategory={similarView?.active ? 'all' : selectedCategory}
+              isPreSorted={isActive && !similarView?.active && searchResults !== repositories}
+              showAISummary={showAISummary}
+              onShowAISummaryChange={setShowAISummary}
+            />
+          </div>
+        )}
       </div>
     </div>
   );
@@ -452,10 +506,12 @@ function App() {
     switch (deferredView) {
       case 'repositories':
         return (
-          <RepositoriesView
-            selectedCategory={selectedCategory}
-            onCategorySelect={handleCategorySelect}
-          />
+          <ErrorBoundary scope="view" resetKey={`${deferredView}:${selectedCategory}`}>
+            <RepositoriesView
+              selectedCategory={selectedCategory}
+              onCategorySelect={handleCategorySelect}
+            />
+          </ErrorBoundary>
         );
       case 'gists':
         return <GistsView />;
@@ -465,7 +521,7 @@ function App() {
         return <ForksView />;
       case 'subscription':
         return (
-          <ErrorBoundary>
+          <ErrorBoundary scope="view" resetKey={deferredView}>
             <DiscoverySubscriptionView />
           </ErrorBoundary>
         );

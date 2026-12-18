@@ -228,6 +228,7 @@
   "header": {
     "menu": "Menu",
     "toggle-theme": "Toggle theme",
+    "theme-cycle": "Theme: {{current}} (click to switch to {{next}})",
     "logout-confirmation": "Logout Confirmation",
     "logout": "Logout",
     "logout-only-clears-credentials-repositories-ai-a": "Logout only clears credentials. Repositories, AI analysis, and categories stay on this device; signing back in with the same GitHub account (even a new token) restores them. To completely clear all data, go to Settings → Data Management.",
@@ -365,7 +366,15 @@
     "show-only-repositories-pushed-within-the-last-12": "Show only repositories pushed within the last 12 months",
     "pushed-in-12-months": "Pushed in 12 months",
     "show-only-repositories-without-a-declared-licens": "Show only repositories without a declared license",
-    "no-declared-license": "No declared license"
+    "no-declared-license": "No declared license",
+    "retry-search": "Retry",
+    "ai-settings": "AI Settings",
+    "dismiss-search-notice": "Dismiss notice",
+    "show-all-count": "Show all ({{count}})",
+    "show-less": "Show less",
+    "filter-languages-placeholder": "Filter languages...",
+    "filter-tags-placeholder": "Filter tags...",
+    "no-matching-facets": "No matching options"
   },
   "searchDemo": {
     "search-feature-upgrade": "Search Feature Upgrade",
@@ -442,7 +451,18 @@
     "settings": "Settings",
     "preferences-label": "Preferences",
     "close-settings": "Close settings",
-    "settings-tabs": "Settings tabs"
+    "settings-tabs": "Settings tabs",
+    "ai-search": "AI & Search",
+    "sync-data": "Sync & Data",
+    "workspace": "Workspace",
+    "diagnostics": "Diagnostics",
+    "extensions": "Extensions",
+    "search-placeholder": "Search settings...",
+    "search-settings": "Search settings",
+    "clear-search": "Clear search",
+    "search-results": "Search results",
+    "no-search-results": "No matching settings",
+    "select-section": "Select settings section"
   },
   "similarViewBanner": {
     "viewing-similar-repositories-of": "Viewing similar repositories of ",
@@ -482,11 +502,12 @@
   },
   "syncModeChoiceModal": {
     "choose-sync-scope": "Choose sync scope",
-    "what-should-be-synced-you-can-change-this-anytim": "What should be synced? You can change this anytime in Settings.",
-    "starred-repos-only": "Starred repos only",
-    "sync-all-your-starred-repositories-default-same": "Sync all your starred repositories (default, same as before).",
-    "starred-repos-lists": "Starred repos & lists",
-    "also-fetch-your-lists-and-categorize-by-tags-unl": "Also fetch your Lists and categorize by tags; unlocked repos will be auto-locked."
+    "what-should-be-synced-you-can-change-this-anytim": "Choose what to import from GitHub to get started. You can change this anytime in Settings.",
+    "starred-repos-only": "Starred repositories only",
+    "sync-all-your-starred-repositories-default-same": "Import all of your starred GitHub repositories.",
+    "starred-repos-lists": "Starred repositories and GitHub Lists",
+    "also-fetch-your-lists-and-categorize-by-tags-unl": "Import your starred repositories along with your GitHub Lists as categories and tags.",
+    "close": "Close"
   },
   "updateChecker": {
     "you-are-already-using-the-latest-version": "You are already using the latest version!",
@@ -916,7 +937,22 @@
     "delete-release-summary-cache": "Delete Release AI Summary Cache",
     "release-summary-cache-deleted": "Release AI summary cache deleted",
     "delete-release-summary-cache-confirm": "This will delete all locally cached Release AI summaries. They will be regenerated when requested again.",
-    "release-summary-cache-storage": "Release AI summary cache"
+    "release-summary-cache-storage": "Release AI summary cache",
+    "subsections-label": "Data management sections",
+    "subtab-backup": "Backup & Export",
+    "subtab-cache": "Cache Cleanup",
+    "subtab-storage": "Feed & Storage",
+    "subtab-reset": "Destructive Reset",
+    "no-cleanup-needed": "Everything looks clean. No redundant cache items found.",
+    "cache-storage-section": "Cache Storage",
+    "cleanup-old-releases-label": "Outdated Release Records",
+    "cleanup-old-releases-desc": "Release records not updated in over 90 days",
+    "cleanup-discovery-cache-label": "Discovery Page Cache",
+    "cleanup-discovery-cache-desc": "Cached repository data from discovery page, safe to clean",
+    "cleanup-unanalyzed-repos-label": "Unanalyzed Repositories",
+    "cleanup-unanalyzed-repos-desc": "Repositories that have not been analyzed by AI",
+    "cleanup-read-releases-label": "Read Release Marks",
+    "cleanup-read-releases-desc": "Read markers for releases that no longer exist, safe to clean"
   },
   "diagnosticLogsPanel": {
     "level": "Level",

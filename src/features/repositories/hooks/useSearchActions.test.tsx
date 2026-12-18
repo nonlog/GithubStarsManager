@@ -279,6 +279,113 @@ describe('useSearchActions.aiSearch (vector pipeline)', () => {
     expect(storeState.setSearchResults).not.toHaveBeenCalled();
     expect(storeState.setSearchFilters).not.toHaveBeenCalled();
     expect(result.current.isSearching).toBe(false);
+    expect(result.current.searchOutcome).toBeNull();
+  });
+
+  it('records vector searchOutcome on healthy vector search and clears it via clearSearchOutcome', async () => {
+    mocks.runVectorSearchPipeline.mockResolvedValue({
+      repositories: [storeState.repositories[0]],
+      scoreMap: new Map([['1', 1]]),
+      diagnostics: {},
+      degradation: {
+        degraded: false,
+        fallbackToKeyword: false,
+        reason: null,
+        rawEmbeddingFailed: false,
+        idealEmbeddingFailed: false,
+        rawDenseFailed: false,
+        idealDenseFailed: false,
+        emptyFusedRecall: false,
+      },
+    });
+
+    const { result } = renderHook(() => useSearchActions());
+    await act(async () => { await result.current.aiSearch('foo', identity); });
+    expect(result.current.searchOutcome).toEqual({ status: 'vector', reason: null });
+
+    act(() => { result.current.clearSearchOutcome(); });
+    expect(result.current.searchOutcome).toBeNull();
+  });
+
+  it('records fallback searchOutcome when pipeline returns fallbackToKeyword degradation', async () => {
+    mocks.runVectorSearchPipeline.mockResolvedValue({
+      repositories: [],
+      scoreMap: new Map(),
+      diagnostics: {},
+      degradation: {
+        degraded: true,
+        fallbackToKeyword: true,
+        reason: 'embedding_failed',
+        rawEmbeddingFailed: true,
+        idealEmbeddingFailed: false,
+        rawDenseFailed: false,
+        idealDenseFailed: false,
+        emptyFusedRecall: true,
+      },
+    });
+    mocks.searchRepositoriesWithSelection.mockResolvedValue([storeState.repositories[0]]);
+
+    const { result } = renderHook(() => useSearchActions());
+    await act(async () => { await result.current.aiSearch('foo', identity); });
+
+    expect(mocks.searchRepositoriesWithSelection).toHaveBeenCalledTimes(1);
+    expect(result.current.searchOutcome).toEqual({
+      status: 'fallback',
+      reason: '向量搜索不可用（向量模型请求失败），已切换为关键词搜索结果。',
+    });
+  });
+
+  it('records fallback searchOutcome when pipeline throws a non-abort error', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      mocks.runVectorSearchPipeline.mockRejectedValue(new Error('worker 502'));
+      mocks.searchRepositoriesWithSelection.mockResolvedValue([storeState.repositories[0]]);
+
+      const { result } = renderHook(() => useSearchActions());
+      await act(async () => { await result.current.aiSearch('foo', identity); });
+
+      expect(result.current.searchOutcome).toEqual({
+        status: 'fallback',
+        reason: '向量搜索不可用，已切换为关键词搜索结果。',
+      });
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('shows an error toast and records error searchOutcome on unexpected non-abort failure', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      mocks.runVectorSearchPipeline.mockResolvedValue({
+        repositories: [storeState.repositories[0]],
+        scoreMap: new Map([['1', 1]]),
+        diagnostics: {},
+      });
+
+      const { result } = renderHook(() => useSearchActions());
+      await act(async () => {
+        await result.current.aiSearch('foo', () => {
+          throw new Error('unexpected filter crash');
+        });
+      });
+
+      expect(mocks.toast).toHaveBeenCalledWith('搜索遇到意外错误，请重试。', 'error');
+      expect(result.current.searchOutcome).toEqual({
+        status: 'error',
+        reason: '搜索遇到意外错误，请重试。',
+      });
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('does not set fallback/error outcome or show error toast when aborted', async () => {
+    mocks.runVectorSearchPipeline.mockRejectedValue(new DOMException('cancel', 'AbortError'));
+    const { result } = renderHook(() => useSearchActions());
+    await act(async () => { await result.current.aiSearch('foo', identity); });
+
+    expect(result.current.searchOutcome).toBeNull();
+    expect(mocks.toast).not.toHaveBeenCalled();
   });
 });
 
@@ -584,6 +691,12 @@ describe('useSearchActions.syncStars', () => {
     expect(mocks.toast).toHaveBeenCalledWith(
       'List 同步失败，星标仓库已同步。请稍后重试，或检查 GitHub Token 权限（需 user scope）。',
       'error',
+      expect.objectContaining({
+        action: expect.objectContaining({
+          label: '重试',
+          onClick: expect.any(Function),
+        }),
+      }),
     );
     expect(storeState.setRepositories).toHaveBeenCalledWith([
       expect.objectContaining({ id: 1, full_name: 'owner/repo-one' }),
@@ -618,6 +731,12 @@ describe('useSearchActions.syncStars', () => {
     expect(mocks.toast).toHaveBeenCalledWith(
       'List 同步失败，星标仓库已同步。请稍后重试，或检查 GitHub Token 权限（需 user scope）。',
       'error',
+      expect.objectContaining({
+        action: expect.objectContaining({
+          label: '重试',
+          onClick: expect.any(Function),
+        }),
+      }),
     );
     expect(storeState.setRepositories).toHaveBeenCalledWith([
       expect.objectContaining({ id: 1, full_name: 'owner/repo-one' }),
@@ -931,5 +1050,64 @@ describe('useSearchActions pure helpers', () => {
     expect(mapped[1]).toMatchObject({ custom_tags: ['Web Apps', 'Second List'], custom_category: 'Web Apps', category_locked: true });
     expect(mapped[1].last_edited).toEqual(expect.any(String));
     expect(appliedTagsCount).toEqual({ 'Web Apps': 2, 'Second List': 1 });
+  });
+});
+
+describe('useSearchActions.syncStars failure retry actions', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    setupStoreMocks();
+  });
+
+  it('attaches a Retry action to list sync failure toast that re-runs syncStars with the same mode', async () => {
+    storeState.syncMode = 'stars-and-lists';
+    mocks.getAllStarredRepositories.mockResolvedValue([
+      baseRepo({ id: 1, full_name: 'owner/repo-1' }),
+    ]);
+    mocks.getUserLists
+      .mockRejectedValueOnce(new Error('Lists GraphQL failed'))
+      .mockResolvedValueOnce([]);
+    mocks.forceSyncToBackend.mockResolvedValue(undefined);
+
+    const { result } = renderHook(() => useSearchActions());
+    await act(async () => {
+      await result.current.syncStars('stars-and-lists');
+    });
+
+    const listErrorCall = mocks.toast.mock.calls.find(
+      (call) => call[1] === 'error' && call[2]?.action,
+    );
+    expect(listErrorCall).toBeDefined();
+    expect(listErrorCall?.[2]?.action?.label).toBeTruthy();
+
+    await act(async () => {
+      listErrorCall?.[2]?.action?.onClick();
+    });
+
+    expect(mocks.getAllStarredRepositories).toHaveBeenCalledTimes(2);
+    expect(mocks.getUserLists).toHaveBeenCalledTimes(2);
+  });
+
+  it('attaches a Retry action to network sync failure toast that re-runs syncStars', async () => {
+    mocks.getAllStarredRepositories
+      .mockRejectedValueOnce(new Error('Network timeout'))
+      .mockResolvedValueOnce([]);
+    mocks.forceSyncToBackend.mockResolvedValue(undefined);
+
+    const { result } = renderHook(() => useSearchActions());
+    await act(async () => {
+      await result.current.syncStars('stars-only');
+    });
+
+    const networkErrorCall = mocks.toast.mock.calls.find(
+      (call) => call[1] === 'error' && call[2]?.action,
+    );
+    expect(networkErrorCall).toBeDefined();
+
+    await act(async () => {
+      networkErrorCall?.[2]?.action?.onClick();
+    });
+
+    expect(mocks.getAllStarredRepositories).toHaveBeenCalledTimes(2);
   });
 });

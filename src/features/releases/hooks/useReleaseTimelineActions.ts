@@ -4,6 +4,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../../../store/useAppStore';
 import { selectReleaseTimelineState } from '../../../store/selectors';
 import { createGitHubApiService } from '../../../services/githubApiFactory';
+import type { LocalReleaseSnapshot } from '../../../services/githubApi';
 import { forceSyncToBackend } from '../../../services/autoSync';
 import { backend } from '../../../services/backendAdapter';
 import { useDialog } from '../../../hooks/useDialog';
@@ -297,6 +298,35 @@ const applyScopedUnsubscribeRollback = (record: ScopedUnsubscribeRollbackRecord)
   });
 };
 
+const buildLocalLatestReleasesByRepo = (
+  releases: Release[],
+  includePreRelease: boolean,
+): Map<string, LocalReleaseSnapshot> => {
+  const latestByRepo = new Map<string, LocalReleaseSnapshot>();
+  const latestTimeByRepo = new Map<string, number>();
+
+  for (const release of releases) {
+    if (!includePreRelease && release.prerelease) continue;
+    const repoKey = normalizeRepoKey(release.repository.full_name);
+    if (!repoKey) continue;
+    const publishedMs = Date.parse(release.published_at);
+    const normalizedTime = Number.isNaN(publishedMs) ? -Infinity : publishedMs;
+    const existingTime = latestTimeByRepo.get(repoKey);
+    const existing = latestByRepo.get(repoKey);
+
+    if (
+      existing === undefined ||
+      normalizedTime > (existingTime ?? -Infinity) ||
+      (normalizedTime === existingTime && release.id > existing.id)
+    ) {
+      latestByRepo.set(repoKey, release);
+      latestTimeByRepo.set(repoKey, normalizedTime);
+    }
+  }
+
+  return latestByRepo;
+};
+
 /**
  * Keeps ReleaseTimeline presentation-only by owning remote refresh, optimistic
  * unsubscribe with rollback, and backend read-state synchronization.
@@ -312,11 +342,10 @@ export const useReleaseTimelineActions = () => {
     const {
       githubToken,
       setReleaseIsRefreshing,
-      updateRepository,
-      updateReleaseSourceRepository,
+      updateRepositoriesMetadata,
+      updateReleaseSourceRepositories,
       addReleases,
       upsertReleases,
-      includePreRelease,
     } = state;
     if (!githubToken) {
       toast(t('useReleaseTimelineActions.github-token-not-found-please-login-again'), 'error');
@@ -324,6 +353,7 @@ export const useReleaseTimelineActions = () => {
     }
 
     const currentState = useAppStore.getState();
+    const { includePreRelease } = currentState;
     const resolvedSources = resolveReleaseSources(currentState);
     const subscribedRepos = resolvedSources.repositories;
     if (resolvedSources.enabledSourceIds.length === 0) {
@@ -338,9 +368,10 @@ export const useReleaseTimelineActions = () => {
     setReleaseIsRefreshing(true);
     try {
       const githubApi = createGitHubApiService(githubToken);
+      const localLatestReleasesByRepo = buildLocalLatestReleasesByRepo(currentState.releases, includePreRelease);
       const { releases: newReleases, latestReleases, failedRepos } = await githubApi.getMultipleRepositoryReleases(
         subscribedRepos,
-        { includePreRelease, refreshExistingAssets: true },
+        { includePreRelease, refreshExistingAssets: true, localLatestReleasesByRepo },
       );
       const stateAfterFetch = useAppStore.getState();
       if (accountIdKey(stateAfterFetch.user) !== accountIdKey(currentState.user)) {
@@ -356,23 +387,56 @@ export const useReleaseTimelineActions = () => {
 
       const now = new Date().toISOString();
       const failedRepoIds = new Set(failedRepos.map(repo => repo.repoId));
+      const starredReposByKey = new Map<string, Repository>();
+      for (const item of stateAfterFetch.repositories) {
+        const key = normalizeRepoKey(item.full_name);
+        if (!starredReposByKey.has(key)) {
+          starredReposByKey.set(key, item);
+        }
+      }
+
+      const starredUpdates: Array<{ id: number; patch: Partial<Repository> }> = [];
+      const sourceUpdates: Array<{
+        sourceId: ReleaseSourceId;
+        fullName: string;
+        updates: Partial<CustomReleaseRepository>;
+      }> = [];
+
       for (const entry of resolvedSources.entries) {
         const repo = entry.repository;
         const repoKey = normalizeRepoKey(repo.full_name);
         if (failedRepoIds.has(repo.id) || !activeRepoKeysAfterFetch.has(repoKey)) continue;
         const activeSourcesForRepo = activeEntriesByKey.get(repoKey)?.sources ?? [];
         if (activeSourcesForRepo.includes(STARRED_RELEASE_SOURCE_ID)) {
-          const starredRepo = stateAfterFetch.repositories.find(item => normalizeRepoKey(item.full_name) === repoKey);
+          const starredRepo = starredReposByKey.get(repoKey);
           if (starredRepo) {
-            updateRepository({ ...starredRepo, has_fetched_releases: true, last_release_fetch_time: now });
+            starredUpdates.push({
+              id: starredRepo.id,
+              patch: { has_fetched_releases: true, last_release_fetch_time: now },
+            });
           }
         }
         if (activeSourcesForRepo.includes(WATCH_CUSTOM_RELEASE_SOURCE_ID)) {
-          updateReleaseSourceRepository(WATCH_CUSTOM_RELEASE_SOURCE_ID, repo.full_name, { has_fetched_releases: true, last_release_fetch_time: now });
+          sourceUpdates.push({
+            sourceId: WATCH_CUSTOM_RELEASE_SOURCE_ID,
+            fullName: repo.full_name,
+            updates: { has_fetched_releases: true, last_release_fetch_time: now },
+          });
         }
         if (activeSourcesForRepo.includes(CUSTOM_RELEASE_SOURCE_ID)) {
-          updateReleaseSourceRepository(CUSTOM_RELEASE_SOURCE_ID, repo.full_name, { has_fetched_releases: true, last_release_fetch_time: now });
+          sourceUpdates.push({
+            sourceId: CUSTOM_RELEASE_SOURCE_ID,
+            fullName: repo.full_name,
+            updates: { has_fetched_releases: true, last_release_fetch_time: now },
+          });
         }
+      }
+
+      if (starredUpdates.length > 0) {
+        updateRepositoriesMetadata(starredUpdates);
+      }
+      if (sourceUpdates.length > 0) {
+        updateReleaseSourceRepositories(sourceUpdates);
       }
 
       const latestState = useAppStore.getState();

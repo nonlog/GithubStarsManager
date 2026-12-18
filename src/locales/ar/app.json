@@ -228,6 +228,7 @@
   "header": {
     "menu": "القائمة",
     "toggle-theme": "تبديل بين الوضع الداكن والفاتح",
+    "theme-cycle": "المظهر: {{current}} (انقر للتبديل إلى {{next}})",
     "logout-confirmation": "تأكيد تسجيل الخروج",
     "logout": "تسجيل الخروج",
     "logout-only-clears-credentials-repositories-ai-a": "يؤدي تسجيل الخروج إلى إزالة بيانات الاعتماد فقط. تبقى المستودعات وتحليل الذكاء الاصطناعي والفئات على هذا الجهاز، وتسجيل الدخول مجددًا بحساب GitHub نفسه (حتى برمز وصول جديد) يستعيدها. لمسح جميع البيانات بالكامل، انتقل إلى الإعدادات ← إدارة البيانات.",
@@ -365,7 +366,15 @@
     "show-only-repositories-pushed-within-the-last-12": "عرض المستودعات التي تلقّت تحديثات خلال آخر 12 شهرًا فقط",
     "pushed-in-12-months": "محدَّث خلال 12 شهرًا",
     "show-only-repositories-without-a-declared-licens": "عرض المستودعات التي لا تحتوي على ترخيص مُعلن فقط",
-    "no-declared-license": "بدون ترخيص معلن"
+    "no-declared-license": "بدون ترخيص معلن",
+    "retry-search": "إعادة المحاولة",
+    "ai-settings": "إعدادات الذكاء الاصطناعي",
+    "dismiss-search-notice": "إغلاق الإشعار",
+    "show-all-count": "عرض الكل ({{count}})",
+    "show-less": "عرض أقل",
+    "filter-languages-placeholder": "تصفية اللغات…",
+    "filter-tags-placeholder": "تصفية الوسوم…",
+    "no-matching-facets": "لا توجد خيارات مطابقة"
   },
   "searchDemo": {
     "search-feature-upgrade": "ترقية ميزة البحث",
@@ -442,7 +451,18 @@
     "settings": "الإعدادات",
     "preferences-label": "التفضيلات",
     "close-settings": "إغلاق الإعدادات",
-    "settings-tabs": "تبويبات الإعدادات"
+    "settings-tabs": "تبويبات الإعدادات",
+    "ai-search": "الذكاء الاصطناعي والبحث",
+    "sync-data": "المزامنة والبيانات",
+    "workspace": "مساحة العمل",
+    "diagnostics": "التشخيص",
+    "extensions": "الإضافات",
+    "search-placeholder": "ابحث في الإعدادات...",
+    "search-settings": "البحث في الإعدادات",
+    "clear-search": "مسح البحث",
+    "search-results": "نتائج البحث",
+    "no-search-results": "لا توجد إعدادات مطابقة",
+    "select-section": "اختر قسم الإعدادات"
   },
   "similarViewBanner": {
     "viewing-similar-repositories-of": "عرض مستودعات مشابهة لـ ",
@@ -481,12 +501,13 @@
     "sorted-by-default-rules": "مرتب حسب القواعد الافتراضية"
   },
   "syncModeChoiceModal": {
-    "choose-sync-scope": "اختيار نطاق المزامنة",
-    "what-should-be-synced-you-can-change-this-anytim": "ما الذي يجب مزامنته؟ يمكنك تغيير ذلك في أي وقت من الإعدادات.",
+    "choose-sync-scope": "اختر نطاق المزامنة",
+    "what-should-be-synced-you-can-change-this-anytim": "اختر ما تريد استيراده من GitHub للبدء. يمكنك تغيير هذا في أي وقت من الإعدادات.",
     "starred-repos-only": "المستودعات المميزة بنجمة فقط",
-    "sync-all-your-starred-repositories-default-same": "مزامنة جميع المستودعات المميزة بنجمة (الافتراضي، كما كان من قبل).",
-    "starred-repos-lists": "المستودعات المميزة بنجمة والقوائم",
-    "also-fetch-your-lists-and-categorize-by-tags-unl": "جلب قوائمك أيضًا وتصنيف المستودعات حسب الوسوم؛ وسيتم قفل المستودعات غير المقفلة تلقائيًا."
+    "sync-all-your-starred-repositories-default-same": "استيراد جميع مستودعاتك المميزة بنجمة على GitHub.",
+    "starred-repos-lists": "المستودعات المميزة بنجمة وقوائم GitHub",
+    "also-fetch-your-lists-and-categorize-by-tags-unl": "استيراد مستودعاتك المميزة بنجمة مع قوائم GitHub كفئات ووسوم.",
+    "close": "إغلاق"
   },
   "updateChecker": {
     "you-are-already-using-the-latest-version": "أنت تستخدم أحدث إصدار بالفعل!",
@@ -916,7 +937,22 @@
     "delete-release-summary-cache": "حذف ذاكرة التخزين المؤقت لملخصات الإصدار بالذكاء الاصطناعي",
     "release-summary-cache-deleted": "تم حذف ذاكرة التخزين المؤقت لملخصات الإصدار بالذكاء الاصطناعي",
     "delete-release-summary-cache-confirm": "سيؤدي هذا إلى حذف جميع ملخصات الإصدار بالذكاء الاصطناعي المخزنة محليًا. سيتم إعادة إنشاؤها عند طلبها مرة أخرى.",
-    "release-summary-cache-storage": "ذاكرة التخزين المؤقت لملخصات الإصدار بالذكاء الاصطناعي"
+    "release-summary-cache-storage": "ذاكرة التخزين المؤقت لملخصات الإصدار بالذكاء الاصطناعي",
+    "subsections-label": "أقسام إدارة البيانات",
+    "subtab-backup": "النسخ الاحتياطي والتصدير",
+    "subtab-cache": "تنظيف الذاكرة المؤقتة",
+    "subtab-storage": "الخلاصات والتخزين",
+    "subtab-reset": "إعادة التعيين الكاملة",
+    "no-cleanup-needed": "كل شيء نظيف. لم يتم العثور على عناصر ذاكرة مؤقتة زائدة.",
+    "cache-storage-section": "تخزين الذاكرة المؤقتة",
+    "cleanup-old-releases-label": "سجلات الإصدارات القديمة",
+    "cleanup-old-releases-desc": "سجلات إصدارات لم تُحدَّث منذ أكثر من 90 يوماً",
+    "cleanup-discovery-cache-label": "ذاكرة صفحة الاستكشاف المؤقتة",
+    "cleanup-discovery-cache-desc": "بيانات المستودعات المؤقتة من صفحة الاستكشاف ويمكن تنظيفها بأمان",
+    "cleanup-unanalyzed-repos-label": "المستودعات غير المحللة",
+    "cleanup-unanalyzed-repos-desc": "المستودعات التي لم يتم تحليلها بعد بالذكاء الاصطناعي",
+    "cleanup-read-releases-label": "علامات الإصدارات المقروءة",
+    "cleanup-read-releases-desc": "علامات قراءة لإصدارات لم تعد موجودة ويمكن تنظيفها بأمان"
   },
   "diagnosticLogsPanel": {
     "level": "المستوى",

@@ -192,7 +192,17 @@
     "try-different-keywords-use-ai-search-for-semanti": "嘗試使用不同的關鍵字、使用AI搜尋進行語義匹配，或檢查拼字。",
     "click-sync-to-load-your-starred-repositories": "點擊同步載入您的星標倉庫。",
     "switch-to-another-category-or-sync-to-load-more": "切換到其他分類，或使用同步載入更多倉庫。",
-    "clear-all-filters": "清除全部篩選"
+    "clear-all-filters": "清除全部篩選",
+    "load-your-starred-repositories": "載入你的星標儲存庫",
+    "sync-stars-empty-description": "同步你的 GitHub 星標，即可整理分類、使用 AI 搜尋並追蹤版本發佈。",
+    "sync-starred-repositories": "同步星標儲存庫",
+    "syncing-starred-repositories": "正在同步星標儲存庫…",
+    "sync-scope-label": "同步範圍：{{scope}}",
+    "sync-scope-stars-only": "僅星標儲存庫",
+    "sync-scope-stars-and-lists": "星標儲存庫與 GitHub Lists",
+    "change-scope": "變更範圍",
+    "foreground-keep-tab-open-hint": "前景執行中 — 請保持此分頁開啟且裝置不進入休眠",
+    "clear-search-and-filters": "清除搜尋與篩選"
   },
   "useBulkRepositoryActions": {
     "unstar-confirmation": "取消Star確認",
@@ -234,7 +244,8 @@
     "ai-analysis-stopped-success-successcount-failed": "AI分析已停止！成功: {{successCount}}, 失敗: {{failedCount}}",
     "ai-analysis-completed-success-successcount-faile": "AI分析完成！成功: {{successCount}}, 失敗: {{failedCount}} (平均回應: {{v3}}ms)",
     "bulk-ai-analysis-failed": "批量AI分析失敗",
-    "ai-analysis-failed-please-check-ai-configuration": "AI分析失敗，請檢查AI配置和網路連線。"
+    "ai-analysis-failed-please-check-ai-configuration": "AI分析失敗，請檢查AI配置和網路連線。",
+    "foreground-execution-warning": "提示：分析任務會在瀏覽器前景執行，關閉分頁、切換應用程式或裝置進入休眠皆會中斷任務。已完成分析的儲存庫會逐步儲存，後續可透過「分析未分析的」繼續。"
   },
   "useRepositoryCardActions": {
     "github-token-not-found-please-login-again": "GitHub token 找不到，請重新登入。",
@@ -282,7 +293,13 @@
     "sync-failed-please-check-your-network-connection": "同步失敗，請檢查網路連線或稍後重試。",
     "list-sync-new-categories_one": "（新建 {{count}} 個分類）",
     "list-sync-new-categories_other": "（新建 {{count}} 個分類）",
-    "list-sync-complete": "已同步 {{lists}} 個 list（新建 {{newCount}} 個分類）。"
+    "list-sync-complete": "已同步 {{lists}} 個 list（新建 {{newCount}} 個分類）。",
+    "vector-fallback-unavailable": "向量搜尋無法使用，已改顯示關鍵字搜尋結果。",
+    "vector-fallback-embedding-failed": "向量搜尋無法使用（嵌入服務請求失敗），已改顯示關鍵字搜尋結果。",
+    "vector-fallback-dense-failed": "向量搜尋無法使用（向量索引查詢錯誤），已改顯示關鍵字搜尋結果。",
+    "vector-fallback-no-matches": "向量搜尋未找到語意比對結果，已改顯示關鍵字搜尋結果。",
+    "search-unexpected-error": "搜尋發生未預期的錯誤，請稍後再試。",
+    "retry": "重試"
   },
   "repositoryHealthPanel": {
     "activity": "活躍度",

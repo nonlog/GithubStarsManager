@@ -685,4 +685,104 @@ describe('useReleaseTimelineActions scoped unsubscribe rollback', () => {
     expect(useAppStore.getState().repositories.map(r => r.id)).toEqual([beta.id]);
     expect(Array.from(useAppStore.getState().releaseSubscriptions)).toEqual([beta.id]);
   });
+
+  it('passes localLatestReleasesByRepo matching includePreRelease to getMultipleRepositoryReleases', async () => {
+    const alpha = makeRepo(1, 'alpha', 'owner/Alpha', { subscribed_to_releases: true, has_fetched_releases: true });
+    const olderStable = makeRelease(901, alpha, {
+      tag_name: 'v1.0.0',
+      published_at: '2026-01-01T00:00:00.000Z',
+      prerelease: false,
+    });
+    const newerStable = makeRelease(902, alpha, {
+      tag_name: 'v1.1.0',
+      published_at: '2026-01-05T00:00:00.000Z',
+      prerelease: false,
+    });
+    const newestPrerelease = makeRelease(903, alpha, {
+      tag_name: 'v2.0.0-rc.1',
+      published_at: '2026-01-10T00:00:00.000Z',
+      prerelease: true,
+    });
+
+    useAppStore.setState({
+      githubToken: 'token',
+      includePreRelease: false,
+      repositories: [alpha],
+      searchResults: [alpha],
+      releaseSubscriptions: new Set([alpha.id]),
+      releases: [olderStable, newestPrerelease, newerStable],
+    });
+
+    githubApiMocks.getMultipleRepositoryReleases.mockResolvedValueOnce({
+      releases: [],
+      latestReleases: [],
+      failedRepos: [],
+    });
+
+    const { result } = renderHook(() => useReleaseTimelineActions());
+    await act(async () => {
+      await result.current.handleRefresh();
+    });
+
+    expect(githubApiMocks.getMultipleRepositoryReleases).toHaveBeenCalledTimes(1);
+    const [, options] = githubApiMocks.getMultipleRepositoryReleases.mock.calls[0];
+    expect(options.includePreRelease).toBe(false);
+    expect(options.refreshExistingAssets).toBe(true);
+    expect(options.localLatestReleasesByRepo).toBeInstanceOf(Map);
+    expect(options.localLatestReleasesByRepo.get('owner/alpha')?.id).toBe(902);
+  });
+
+  it('batches starred and custom source metadata updates in handleRefresh with first-match semantics', async () => {
+    const firstStarred = makeRepo(1, 'alpha', 'Owner/Alpha', { subscribed_to_releases: true });
+    const duplicateStarred = makeRepo(99, 'alpha', 'owner/alpha', { subscribed_to_releases: true });
+    const watchEntry = createCustomReleaseRepository('owner/watch-only', WATCH_CUSTOM_RELEASE_SOURCE_ID)!;
+    const customEntry = createCustomReleaseRepository('owner/custom-only', CUSTOM_RELEASE_SOURCE_ID)!;
+
+    useAppStore.setState({
+      githubToken: 'token',
+      repositories: [firstStarred, duplicateStarred],
+      searchResults: [firstStarred, duplicateStarred],
+      releaseSubscriptions: new Set([firstStarred.id]),
+      releaseSourceSettings: {
+        enabledSourceIds: [
+          STARRED_RELEASE_SOURCE_ID,
+          WATCH_CUSTOM_RELEASE_SOURCE_ID,
+          CUSTOM_RELEASE_SOURCE_ID,
+        ],
+        watchCustomReleaseRepos: [watchEntry],
+        customReleaseRepos: [customEntry],
+      },
+    });
+
+    githubApiMocks.getMultipleRepositoryReleases.mockResolvedValueOnce({
+      releases: [],
+      latestReleases: [],
+      failedRepos: [],
+    });
+
+    const { result } = renderHook(() => useReleaseTimelineActions());
+
+    let metadataOrSourceNotifications = 0;
+    const unsubscribe = useAppStore.subscribe((next, prev) => {
+      if (
+        next.repositories !== prev.repositories
+        || next.releaseSourceSettings !== prev.releaseSourceSettings
+      ) {
+        metadataOrSourceNotifications++;
+      }
+    });
+
+    await act(async () => {
+      await result.current.handleRefresh();
+    });
+    unsubscribe();
+
+    const state = useAppStore.getState();
+    expect(metadataOrSourceNotifications).toBeLessThanOrEqual(2);
+    expect(state.repositories.find(r => r.id === firstStarred.id)?.has_fetched_releases).toBe(true);
+    expect(state.repositories.find(r => r.id === firstStarred.id)?.last_release_fetch_time).toBeDefined();
+    expect(state.repositories.find(r => r.id === duplicateStarred.id)?.has_fetched_releases).toBeUndefined();
+    expect(state.releaseSourceSettings.watchCustomReleaseRepos[0].has_fetched_releases).toBe(true);
+    expect(state.releaseSourceSettings.customReleaseRepos[0].has_fetched_releases).toBe(true);
+  });
 });
