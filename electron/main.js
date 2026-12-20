@@ -10,6 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const isDev = process.env.NODE_ENV === 'development';
 const { createMcpLocalServer } = require('./mcpLocalServer');
+const { readLocaleBundle } = require('./localeBundles');
 // 主进程出站请求的网络栈选择：npm undici@8 的 ProxyAgent（getFetchDispatcher）
 // 与 Node 内置 fetch 的 handler 协议不兼容，混用会在拨号前抛
 // UND_ERR_INVALID_ARG: invalid onRequestStart method——携带 dispatcher 的
@@ -17,6 +18,7 @@ const { createMcpLocalServer } = require('./mcpLocalServer');
 // 且 x.com 边缘 WAF 按 TLS 指纹放行内置 undici、403 npm undici@8（详见
 // X 各 handler 内注释）。
 const { fetch: undiciFetch, ProxyAgent } = require('undici');
+const { buildProxyUrl, redactProxyUrl, createProxyDispatcher } = require('./proxyDispatcher');
 const { summarizeFetchError, fetchAcrossStacks, timeoutSignalFromBudget, followRedirectsManually, toFailureResult } = require('./mainFetch');
 // 诊断抓包装饰器：纯旁路记录（参数/响应/异常原样透传，见 netTap.js）。
 // Chromium 栈（net.fetch）由 session.webRequest 观察者零调用点覆盖
@@ -460,39 +462,30 @@ function createWindow() {
 }
 
 const PROXY_CONFIG_PATH = path.join(app.getPath('userData'), 'proxy-config.json');
+const proxyDispatcher = createProxyDispatcher({
+  configPath: PROXY_CONFIG_PATH,
+  fs,
+  ProxyAgent,
+});
 
 function loadProxyConfig() {
-  try {
-    if (fs.existsSync(PROXY_CONFIG_PATH)) {
-      return JSON.parse(fs.readFileSync(PROXY_CONFIG_PATH, 'utf-8'));
-    }
-  } catch (e) { console.error('Failed to load proxy config:', e); }
-  return { enabled: false, type: 'http', host: '', port: 7890 };
+  return proxyDispatcher.loadProxyConfig();
 }
 
 function saveProxyConfig(config) {
-  fs.writeFileSync(PROXY_CONFIG_PATH, JSON.stringify(config, null, 2));
+  proxyDispatcher.saveProxyConfig(config);
 }
 
 async function applyProxy(config) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  if (config.enabled && config.host && config.port) {
-    let auth = '';
-    if (config.username) {
-      auth = config.password
-        ? encodeURIComponent(config.username) + ':' + encodeURIComponent(config.password) + '@'
-        : encodeURIComponent(config.username) + '@';
-    }
-    const proxyUrl = config.type === 'socks5'
-      ? 'socks5://' + auth + config.host + ':' + config.port
-      : 'http://' + auth + config.host + ':' + config.port;
+  const proxyUrl = buildProxyUrl(config);
+  if (proxyUrl) {
     await mainWindow.webContents.session.setProxy({
       proxyRules: proxyUrl,
       proxyBypassRules: '<local>;localhost;127.0.0.1'
     });
     // Never log credentials embedded in proxy URLs
-    const redactedProxyUrl = proxyUrl.replace(/\/\/[^@/]+@/, '//***:***@');
-    console.log('[Proxy] Applied:', redactedProxyUrl);
+    console.log('[Proxy] Applied:', redactProxyUrl(proxyUrl));
   } else {
     await mainWindow.webContents.session.setProxy({ mode: 'system' });
     console.log('[Proxy] Disabled, using system proxy settings');
@@ -500,32 +493,7 @@ async function applyProxy(config) {
 }
 
 function getFetchDispatcher() {
-  const config = loadProxyConfig();
-  if (config.enabled && config.host && config.port) {
-    let auth = '';
-    if (config.username) {
-      auth = config.password
-        ? encodeURIComponent(config.username) + ':' + encodeURIComponent(config.password) + '@'
-        : encodeURIComponent(config.username) + '@';
-    }
-    const proxyUrl = config.type === 'socks5'
-      ? 'socks5://' + auth + config.host + ':' + config.port
-      : 'http://' + auth + config.host + ':' + config.port;
-    try {
-      return new ProxyAgent(proxyUrl);
-    } catch (err) {
-      throw new Error(`Failed to initialize configured proxy agent: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
-    }
-  }
-  const envProxy = process.env.HTTPS_PROXY || process.env.https_proxy || process.env.ALL_PROXY || process.env.all_proxy;
-  if (envProxy) {
-    try {
-      return new ProxyAgent(envProxy);
-    } catch (err) {
-      throw new Error(`Failed to initialize environment proxy agent: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
-    }
-  }
-  return undefined;
+  return proxyDispatcher.getFetchDispatcher();
 }
 
 // X 推文频道：主进程代抓 x.com 未登录主页
@@ -1280,6 +1248,20 @@ ipcMain.handle('desktop:setLanguage', (_e, language) => {
   const prefs = persistDesktopPrefs({ language: normalizeLanguage(language) });
   refreshTrayMenu();
   return { success: true, prefs: { ...prefs } };
+});
+
+ipcMain.handle('desktop:readLocaleBundle', (_e, language, tier) => {
+  if (isDev) {
+    return { success: false, error: 'Disabled in development mode' };
+  }
+  return readLocaleBundle({
+    language,
+    tier,
+    baseDir: __dirname,
+    resourcesPath: process.resourcesPath,
+    fs,
+    pathModule: path,
+  });
 });
 
 ipcMain.handle('desktop:show', () => {
@@ -2059,6 +2041,9 @@ app.on('will-quit', (event) => {
   globalShortcut.unregisterAll();
   destroyTray();
   void mcpServer.stop();
+  try {
+    proxyDispatcher.close();
+  } catch { /* quit must never be blocked by proxy cleanup */ }
   // Synchronous final drain: flushes pending aggregation windows and any
   // queued async writes via appendFileSync so the quit path never loses tail
   // logs or hangs on async I/O.
