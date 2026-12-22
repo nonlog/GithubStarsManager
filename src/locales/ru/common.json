@@ -24,5 +24,27 @@
     "open-ai-settings": "Открыть настройки ИИ",
     "webdav-not-configured": "Сначала настройте и активируйте сервис WebDAV.",
     "configure-webdav": "Настроить WebDAV"
+  },
+  "overlayLoading": {
+    "close": "Закрыть",
+    "loading": "Загрузка…",
+    "loading-readme": "Загрузка README…",
+    "loading-releases": "Загрузка релизов…",
+    "loading-editor": "Загрузка редактора репозитория…",
+    "loading-chat-history": "Загрузка истории чата…",
+    "loading-batch-import": "Загрузка массового импорта звёзд…",
+    "loading-bulk-actions": "Загрузка панели массовых действий…",
+    "loading-bulk-categorize": "Загрузка массовой категоризации…",
+    "loading-bulk-restore": "Загрузка массового восстановления…",
+    "loading-plugin-page": "Загрузка страницы плагина…"
+  },
+  "aiSetupPopover": {
+    "title": "AI-провайдер не настроен",
+    "optional-badge": "Необязательно",
+    "description-missing": "Функции AI необязательны. Добавьте AI-провайдера в Настройках, чтобы включить анализ и сводки.",
+    "description-key-invalid": "Не удалось загрузить сохранённый API-ключ AI или он пуст. Введите его повторно в Настройках.",
+    "description-incomplete": "В активной конфигурации AI не заполнены обязательные поля. Проверьте адрес API, ключ и модель в Настройках.",
+    "not-now": "Не сейчас",
+    "setup-hint": "Настройка AI необязательна — нажмите для настройки"
   }
 }

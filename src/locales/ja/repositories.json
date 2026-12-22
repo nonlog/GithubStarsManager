@@ -18,10 +18,12 @@
     "preview": "リポジトリを確認",
     "checking": "リポジトリを確認中…",
     "starring": "スターを追加中…",
-    "star-selected": "選択した {{count}} 件にスター",
+    "star-selected_one": "選択した {{count}} 件にスター",
+    "star-selected_other": "選択した {{count}} 件にスター",
     "selected": "{{count}} 件を選択",
     "completed": "{{count}} 件にスターを追加",
-    "duplicates": "重複リンク {{count}} 件を除外",
+    "duplicates_one": "重複リンク {{count}} 件を除外",
+    "duplicates_other": "重複リンク {{count}} 件を除外",
     "sign-in": "先に GitHub にログインしてください。",
     "no-repositories": "GitHub リポジトリが見つかりません。",
     "too-many-repositories": "一度に取り込めるのは 50 件までです。",
@@ -173,7 +175,12 @@
     "sync-scope-stars-and-lists": "スター済みリポジトリと GitHub Lists",
     "change-scope": "範囲を変更",
     "foreground-keep-tab-open-hint": "フォアグラウンド実行中 — タブを開いたままスリープを防いでください",
-    "clear-search-and-filters": "検索とフィルターをクリア"
+    "clear-search-and-filters": "検索とフィルターをクリア",
+    "sync-scope-heading": "同期範囲",
+    "sync-scope-stars-only-full": "スター済みリポジトリのみ",
+    "sync-scope-stars-and-lists-full": "スター済みリポジトリと GitHub Lists",
+    "sync-scope-stars-only-hint": "スター済みの全リポジトリを同期",
+    "sync-scope-stars-and-lists-hint": "GitHub Lists もタグとカテゴリとして取得"
   },
   "useBulkRepositoryActions": {
     "unstar-confirmation": "スター確認をキャンセルする",
@@ -193,7 +200,8 @@
     "all-selected-archived": "選択されたリポジトリはすべてアーカイブ済みのため、GitHub により Star/Unstar 操作が制限されています。",
     "archived-repositories-skipped_one": "\nアーカイブ済みのリポジトリ {{count}} 件をスキップしました（GitHub により Star/Unstar 操作が制限されています）：\n{{repos}}",
     "archived-repositories-skipped_other": "\nアーカイブ済みのリポジトリ {{count}} 件をスキップしました（GitHub により Star/Unstar 操作が制限されています）：\n{{repos}}",
-    "failed-archived-reason": "{{repo}}（アーカイブ済み、GitHub により Star/Unstar が制限されています）"
+    "failed-archived-reason": "{{repo}}（アーカイブ済み、GitHub により Star/Unstar が制限されています）",
+    "bulk-unstar-stopped": "一括スター解除を停止しました：成功 {{unstarred}} 件、失敗 {{failed}} 件、残り {{remaining}} 件{{failures}}"
   },
   "useRepositoryAnalysisJob": {
     "stop-ai-analysis": "AI解析を停止する",
@@ -313,7 +321,8 @@
     "these-are-objective-facts-with-no-overall-score": "これらは客観的な事実であり、総合スコアはありません。「不明」はまだ取得していないことを意味します。"
   },
   "bulkActionToolbar": {
-    "all-selected-archived-unstar-disabled": "選択されたリポジトリはすべてアーカイブ済みのため、スターを解除できません（GitHub の制限）"
+    "all-selected-archived-unstar-disabled": "選択されたリポジトリはすべてアーカイブ済みのため、スターを解除できません（GitHub の制限）",
+    "unstarring-progress": "スター解除中 {{current}}/{{total}}"
   },
   "deepLink": {
     "sign-in-required": "このリンクを処理するには、先に GitHub にサインインしてください。",

@@ -192,7 +192,8 @@
     "all-repositories": "全部仓库",
     "needs-review": "待整理",
     "synced": "星标已同步",
-    "repository-count": "{{count}} 个仓库"
+    "repository-count_one": "{{count}} 个仓库",
+    "repository-count_other": "{{count}} 个仓库"
   },
   "codeSearchView": {
     "show-less": "收起",
@@ -472,7 +473,8 @@
     "clear-search": "清除搜索",
     "search-results": "搜索结果",
     "no-search-results": "未找到匹配的设置项",
-    "select-section": "选择设置分组"
+    "select-section": "选择设置分组",
+    "back-to-view": "返回{{view}}"
   },
   "similarViewBanner": {
     "viewing-similar-repositories-of": "正在查看 ",
@@ -958,7 +960,8 @@
     "importing": "导入中…",
     "merge-import": "合并导入",
     "replace-import": "覆盖导入",
-    "webdav-import-conflict-skipped": "已跳过 {{count}} 个与账户 {{account}} 冲突的 WebDAV 导入配置。",
+    "webdav-import-conflict-skipped_one": "已跳过 {{count}} 个与账户 {{account}} 冲突的 WebDAV 导入配置。",
+    "webdav-import-conflict-skipped_other": "已跳过 {{count}} 个与账户 {{account}} 冲突的 WebDAV 导入配置。",
     "release-summary-cache": "Release AI 总结缓存",
     "release-summary-cache-desc": "本地缓存的 Release 更新日志 AI 总结，可安全清理",
     "delete-release-summary-cache": "删除 Release AI 总结缓存",
@@ -1603,8 +1606,10 @@
     "run-workflow-named": "运行工作流：{{name}}"
   },
   "repositoryEditModal": {
-    "char-count": "{{count}} 字",
-    "tag-count": "{{count}} 个标签"
+    "char-count_one": "{{count}} 字",
+    "char-count_other": "{{count}} 字",
+    "tag-count_one": "{{count}} 个标签",
+    "tag-count_other": "{{count}} 个标签"
   },
   "installableAssetRecommendation": {
     "confidence-high": "高置信",
@@ -1658,5 +1663,16 @@
   "appShell": {
     "loading": "加载中…",
     "sidebar-resizer": "调整侧边栏宽度"
+  },
+  "aiAnalysisOverlay": {
+    "title": "AI 分析 · {{view}}",
+    "analyzing-repo": "正在分析 {{repo}}...",
+    "analyzing": "正在分析仓库...",
+    "paused-at-repo": "已暂停于 {{repo}}",
+    "paused": "分析已暂停",
+    "pause": "暂停",
+    "resume": "继续",
+    "stop": "停止",
+    "return-to-view": "返回{{view}}"
   }
 }

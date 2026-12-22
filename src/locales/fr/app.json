@@ -192,7 +192,8 @@
     "all-repositories": "Tous les dépôts",
     "needs-review": "À trier",
     "synced": "Synchronisé",
-    "repository-count": "{{count}} dépôts"
+    "repository-count_one": "{{count}} dépôt",
+    "repository-count_other": "{{count}} dépôts"
   },
   "codeSearchView": {
     "show-less": "fermer",
@@ -241,7 +242,7 @@
     "logout": "Se déconnecter",
     "logout-only-clears-credentials-repositories-ai-a": "Seules les informations de connexion sont effacées après la déconnexion. Les données locales telles que les entrepôts, l'analyse de l'IA et la classification seront conservées ; il sera automatiquement hérité si vous modifiez le jeton et vous reconnectez avec le même compte GitHub. Pour effacer complètement toutes les données, allez dans « Paramètres → Gestion des données ».",
     "menu-repositories": "entrepôt",
-    "menu-gists": "Gist",
+    "menu-gists": "Gists",
     "menu-releases": "libérer",
     "menu-forks": "réplique",
     "menu-subscription": "Découvrir",
@@ -472,7 +473,8 @@
     "clear-search": "Effacer la recherche",
     "search-results": "Résultats de recherche",
     "no-search-results": "Aucun paramètre correspondant",
-    "select-section": "Sélectionner une section de paramètres"
+    "select-section": "Sélectionner une section de paramètres",
+    "back-to-view": "Retour à {{view}}"
   },
   "similarViewBanner": {
     "viewing-similar-repositories-of": "Affichage",
@@ -958,7 +960,8 @@
     "merge-import": "Fusionner l'importation",
     "replace-import": "Remplacer l'importation",
     "version": "Version:",
-    "webdav-import-conflict-skipped": "{{count}} configuration(s) WebDAV importée(s) ignorée(s) en raison d'un conflit avec le compte {{account}}.",
+    "webdav-import-conflict-skipped_one": "{{count}} configuration WebDAV importée ignorée en raison d'un conflit avec le compte {{account}}.",
+    "webdav-import-conflict-skipped_other": "{{count}} configurations WebDAV importées ignorées en raison d'un conflit avec le compte {{account}}.",
     "release-summary-cache": "Cache des résumés IA de Release",
     "release-summary-cache-desc": "Résumés IA des notes de version mis en cache localement, peuvent être supprimés en toute sécurité",
     "delete-release-summary-cache": "Supprimer le cache des résumés IA de Release",
@@ -1603,8 +1606,10 @@
     "run-workflow-named": "Exécuter le workflow : {{name}}"
   },
   "repositoryEditModal": {
-    "char-count": "{{count}} mots",
-    "tag-count": "{{count}} balises"
+    "char-count_one": "{{count}} caractère",
+    "char-count_other": "{{count}} caractères",
+    "tag-count_one": "{{count}} étiquette",
+    "tag-count_other": "{{count}} étiquettes"
   },
   "installableAssetRecommendation": {
     "confidence-high": "Confiance élevée",
@@ -1658,5 +1663,16 @@
   "appShell": {
     "loading": "Chargement…",
     "sidebar-resizer": "Redimensionner la barre latérale"
+  },
+  "aiAnalysisOverlay": {
+    "title": "Analyse IA · {{view}}",
+    "analyzing-repo": "Analyse de {{repo}}...",
+    "analyzing": "Analyse des dépôts...",
+    "paused-at-repo": "En pause sur {{repo}}",
+    "paused": "Analyse en pause",
+    "pause": "Pause",
+    "resume": "Reprendre",
+    "stop": "Arrêter",
+    "return-to-view": "Retour à {{view}}"
   }
 }

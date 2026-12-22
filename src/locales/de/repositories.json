@@ -18,10 +18,12 @@
     "preview": "Repositorys ansehen",
     "checking": "Repositorys werden geprüft…",
     "starring": "Sterne werden hinzugefügt…",
-    "star-selected": "{{count}} ausgewählte Repositorys markieren",
+    "star-selected_one": "{{count}} ausgewähltes Repository markieren",
+    "star-selected_other": "{{count}} ausgewählte Repositorys markieren",
     "selected": "{{count}} ausgewählt",
     "completed": "{{count}} markiert",
-    "duplicates": "{{count}} doppelte Links übersprungen",
+    "duplicates_one": "{{count}} doppelter Link übersprungen",
+    "duplicates_other": "{{count}} doppelte Links übersprungen",
     "sign-in": "Melde dich zuerst bei GitHub an.",
     "no-repositories": "Keine GitHub-Repositorys gefunden.",
     "too-many-repositories": "Importiere höchstens 50 Repositorys auf einmal.",
@@ -173,7 +175,12 @@
     "sync-scope-stars-and-lists": "Markierte Repositories & GitHub Lists",
     "change-scope": "Umfang ändern",
     "foreground-keep-tab-open-hint": "Läuft im Vordergrund — Tab geöffnet und Gerät aktiv halten",
-    "clear-search-and-filters": "Suche und Filter zurücksetzen"
+    "clear-search-and-filters": "Suche und Filter zurücksetzen",
+    "sync-scope-heading": "Synchronisationsbereich",
+    "sync-scope-stars-only-full": "Nur markierte Repositories",
+    "sync-scope-stars-and-lists-full": "Markierte Repositories und GitHub Lists",
+    "sync-scope-stars-only-hint": "Synchronisiert alle Ihre markierten Repositories",
+    "sync-scope-stars-and-lists-hint": "Übernimmt auch GitHub Lists als Tags und Kategorien"
   },
   "useBulkRepositoryActions": {
     "unstar-confirmation": "Star-Bestätigung abbrechen",
@@ -193,7 +200,8 @@
     "all-selected-archived": "Alle ausgewählten Repositories sind archiviert. GitHub schränkt Star/Unstar-Vorgänge für archivierte Repositories ein.",
     "archived-repositories-skipped_one": "\n{{count}} archiviertes Repository übersprungen (GitHub schränkt Star/Unstar-Vorgänge ein):\n{{repos}}",
     "archived-repositories-skipped_other": "\n{{count}} archivierte Repositories übersprungen (GitHub schränkt Star/Unstar-Vorgänge ein):\n{{repos}}",
-    "failed-archived-reason": "{{repo}} (archiviert, GitHub schränkt Star/Unstar ein)"
+    "failed-archived-reason": "{{repo}} (archiviert, GitHub schränkt Star/Unstar ein)",
+    "bulk-unstar-stopped": "Massen-Entfernen gestoppt: {{unstarred}} entfernt, {{failed}} fehlgeschlagen, {{remaining}} verbleibend{{failures}}"
   },
   "useRepositoryAnalysisJob": {
     "stop-ai-analysis": "Stoppen Sie die KI-Analyse",
@@ -313,7 +321,8 @@
     "these-are-objective-facts-with-no-overall-score": "Das sind objektive Fakten ohne Gesamtpunktzahl. „Unbekannt“ bedeutet, dass der Fakt noch nicht vorliegt."
   },
   "bulkActionToolbar": {
-    "all-selected-archived-unstar-disabled": "Alle ausgewählten Repositories sind archiviert; Star kann nicht entfernt werden (GitHub-Einschränkung)"
+    "all-selected-archived-unstar-disabled": "Alle ausgewählten Repositories sind archiviert; Star kann nicht entfernt werden (GitHub-Einschränkung)",
+    "unstarring-progress": "Sterne entfernen {{current}}/{{total}}"
   },
   "deepLink": {
     "sign-in-required": "Bitte melden Sie sich zuerst bei GitHub an, um diesen Link zu verarbeiten.",

@@ -34,6 +34,8 @@ import { GistCard } from './GistCard';
 import { GistDetailModal } from './GistDetailModal';
 import { GistEditorModal } from './GistEditorModal';
 import { useGistActions, type GistCreateInput, type GistUpdateInput } from '../features/gists/hooks/useGistActions';
+import { useAIConfigStatus } from '../hooks/useAIConfigStatus';
+import { AISetupIndicatorDot, AISetupPopover } from './AISetupPopover';
 import { useAppStore } from '../store/useAppStore';
 import type { Gist, GistCategoryId } from '../types';
 import { filterAndSortGists, getGistCategoryItems, resolveGistAiSearchResults } from '../utils/gistUtils';
@@ -41,6 +43,7 @@ import { WorkspacePageHeader } from './WorkspacePageHeader';
 import { ContextSidebarBody } from './ContextSidebarBody';
 import { useSafeWindowVirtualizer } from '../hooks/useSafeWindowVirtualizer';
 import { useViewportMetrics } from '../hooks/useViewportMetrics';
+import { useSearchShortcuts } from '../hooks/useSearchShortcuts';
 
 const ESTIMATED_GIST_ROW_HEIGHT = 128;
 const GIST_LIST_OVERSCAN = 4;
@@ -70,6 +73,8 @@ export const GistView: React.FC = () => {
     isRefreshing,
     isSearching,
     isAnalyzingAll,
+    analysisProgress = { current: 0, total: 0 },
+    requestStopAnalysis,
     isMutating,
     refreshGists,
     aiSearch: runAiSearch,
@@ -80,17 +85,32 @@ export const GistView: React.FC = () => {
     unstarGist,
     deleteGist,
     isAnalyzingGist,
+    aiConfigStatus: hookAIConfigStatus,
   } = useGistActions();
+  const fallbackAIConfigStatus = useAIConfigStatus();
+  const aiConfigStatus = hookAIConfigStatus ?? fallbackAIConfigStatus;
   const { viewportWidth } = useViewportMetrics();
   const listContainerRef = useRef<HTMLDivElement | null>(null);
   const [scrollMargin, setScrollMargin] = useState(0);
   const t = useT('gists');
   const [query, setQuery] = useState(gistSearchFilters.query);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [detailGist, setDetailGist] = useState<Gist | null>(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
   const [editingGist, setEditingGist] = useState<Gist | null>(null);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const detailRequestSeqRef = useRef(0);
+
+  useSearchShortcuts({
+    inputRef: searchInputRef,
+    onFocusSearch: () => {
+      searchInputRef.current?.focus();
+    },
+    onClearSearch: () => {
+      setQuery('');
+      setGistSearchFilters({ query: '' });
+    },
+  });
 
   const categoryItems = useMemo(() => ({
     all: getGistCategoryItems('all', gists, starredGists, user?.login),
@@ -346,7 +366,7 @@ export const GistView: React.FC = () => {
           title={t('app:header.menu-gists')}
           meta={(
             <span className="app-workspace-meta-pill">
-              {t('gistView.v1-gists', { v1: gistSearchResults.length })}
+              {t('gistView.gist-count', { count: gistSearchResults.length })}
             </span>
           )}
         />
@@ -356,6 +376,7 @@ export const GistView: React.FC = () => {
               <div className="relative min-w-0 flex-1">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-tertiary" />
                 <Input
+                  ref={searchInputRef}
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   onKeyDown={(event) => {
@@ -397,16 +418,65 @@ export const GistView: React.FC = () => {
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={analyzeVisibleGists}
-                  disabled={isAnalyzingAll || gistSearchResults.length === 0}
-                  className="gap-1.5"
-                >
-                  {isAnalyzingAll ? <LoaderCircle className="size-3.5 animate-spin" /> : <Bot className="size-3.5" />}
-                  {t('gistView.ai-analyze')}
-                </Button>
+                {aiConfigStatus.isConfigured ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={analyzeVisibleGists}
+                    disabled={isAnalyzingAll || gistSearchResults.length === 0}
+                    className="gap-1.5"
+                  >
+                    {isAnalyzingAll ? <LoaderCircle className="size-3.5 animate-spin" /> : <Bot className="size-3.5" />}
+                    {t('gistView.ai-analyze')}
+                  </Button>
+                ) : (
+                  <AISetupPopover reason={aiConfigStatus.reason} align="start">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={gistSearchResults.length === 0}
+                      className="gap-1.5 text-secondary hover:text-foreground"
+                    >
+                      <Bot className="size-3.5" />
+                      <span>{t('gistView.ai-analyze')}</span>
+                      <AISetupIndicatorDot />
+                    </Button>
+                  </AISetupPopover>
+                )}
+                {isAnalyzingAll && analysisProgress.total > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 rounded-md border border-subtle bg-sunken px-2.5 py-1">
+                    <div
+                      role="progressbar"
+                      aria-label={`${t('gistView.ai-analyze')} ${analysisProgress.current}/${analysisProgress.total}`}
+                      aria-valuenow={analysisProgress.current}
+                      aria-valuemin={0}
+                      aria-valuemax={analysisProgress.total}
+                      className="h-1.5 w-20 overflow-hidden rounded-full bg-fill-hover sm:w-28"
+                    >
+                      <div
+                        className="h-full rounded-full bg-accent-solid transition-[width] duration-300"
+                        style={{
+                          width: `${Math.min(100, Math.round((analysisProgress.current / analysisProgress.total) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                    <span className="text-label-sm text-secondary tabular-nums">
+                      {analysisProgress.current}/{analysisProgress.total} · {Math.min(100, Math.round((analysisProgress.current / analysisProgress.total) * 100))}%
+                    </span>
+                    <Button
+                      type="button"
+                      variant="danger"
+                      size="sm"
+                      onClick={() => requestStopAnalysis?.()}
+                      className="h-control-sm rounded-sm px-2 text-label-sm"
+                    >
+                      {t('repositories:repositoryList.stop')}
+                    </Button>
+                    <span className="text-label-sm text-tertiary">
+                      {t('repositories:repositoryList.foreground-keep-tab-open-hint')}
+                    </span>
+                  </div>
+                )}
                 <Button
                   type="button"
                   variant="outline"
@@ -479,7 +549,7 @@ export const GistView: React.FC = () => {
         </div>
 
         <div className="flex items-center justify-between text-label-sm text-tertiary tabular-nums">
-          <span>{t('gistView.v1-gists', { v1: gistSearchResults.length })}</span>
+          <span>{t('gistView.gist-count', { count: gistSearchResults.length })}</span>
           {gistSearchFilters.query && <span className="text-accent-text">{t('gistView.search-applied')}</span>}
         </div>
 
@@ -516,6 +586,7 @@ export const GistView: React.FC = () => {
                       onEdit={handleEditGist}
                       onUnstarred={handleUnstarredGist}
                       onAnalyze={analyzeOne}
+                      aiConfigStatus={aiConfigStatus}
                       onUnstar={unstarGist}
                       onDelete={deleteGist}
                     />

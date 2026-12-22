@@ -18,10 +18,12 @@
     "preview": "معاينة المستودعات",
     "checking": "جارٍ التحقق من المستودعات…",
     "starring": "جارٍ إضافة النجمة…",
-    "star-selected": "إضافة نجمة للمستودعات المحددة ({{count}})",
+    "star-selected_one": "إضافة نجمة للمستودع المحدد ({{count}})",
+    "star-selected_other": "إضافة نجمة للمستودعات المحددة ({{count}})",
     "selected": "المحدد: {{count}}",
     "completed": "المستودعات المميّزة بنجمة: {{count}}",
-    "duplicates": "الروابط المكررة التي تم تخطّيها: {{count}}",
+    "duplicates_one": "تم تخطي رابط مكرر واحد ({{count}})",
+    "duplicates_other": "الروابط المكررة التي تم تخطّيها: {{count}}",
     "sign-in": "سجّل الدخول إلى GitHub أولًا.",
     "no-repositories": "لم يُعثر على مستودعات GitHub.",
     "too-many-repositories": "يرجى استيراد 50 مستودعًا كحد أقصى في كل مرة.",
@@ -173,7 +175,12 @@
     "sync-scope-stars-and-lists": "المستودعات المميزة بنجمة وقوائم GitHub",
     "change-scope": "تغيير النطاق",
     "foreground-keep-tab-open-hint": "يعمل في المقدّمة — أبقِ هذا التبويب مفتوحاً والجهاز نشطاً",
-    "clear-search-and-filters": "مسح البحث والمرشّحات"
+    "clear-search-and-filters": "مسح البحث والمرشّحات",
+    "sync-scope-heading": "نطاق المزامنة",
+    "sync-scope-stars-only-full": "المستودعات المميزة بنجمة فقط",
+    "sync-scope-stars-and-lists-full": "المستودعات المميزة بنجمة وقوائم GitHub",
+    "sync-scope-stars-only-hint": "مزامنة جميع مستودعاتك المميزة بنجمة",
+    "sync-scope-stars-and-lists-hint": "جلب قوائم GitHub أيضًا كوسوم وفئات"
   },
   "useBulkRepositoryActions": {
     "unstar-confirmation": "تأكيد إزالة النجمة",
@@ -193,7 +200,8 @@
     "all-selected-archived": "جميع المستودعات المحددة مؤرشفة. يقيّد GitHub عمليات إضافة النجمة وإزالتها على المستودعات المؤرشفة.",
     "archived-repositories-skipped_one": "\nالمستودعات المؤرشفة المتخطاة: {{count}} (يقيّد GitHub عمليات إضافة النجمة وإزالتها):\n{{repos}}",
     "archived-repositories-skipped_other": "\nالمستودعات المؤرشفة المتخطاة: {{count}} (يقيّد GitHub عمليات إضافة النجمة وإزالتها):\n{{repos}}",
-    "failed-archived-reason": "{{repo}} (مؤرشف، يقيّد GitHub عمليات إضافة النجمة وإزالتها)"
+    "failed-archived-reason": "{{repo}} (مؤرشف، يقيّد GitHub عمليات إضافة النجمة وإزالتها)",
+    "bulk-unstar-stopped": "تم إيقاف إزالة النجوم المجمّعة: تمت إزالة {{unstarred}}، فشل {{failed}}، متبقٍ {{remaining}}{{failures}}"
   },
   "useRepositoryAnalysisJob": {
     "stop-ai-analysis": "إيقاف تحليل الذكاء الاصطناعي",
@@ -313,7 +321,8 @@
     "these-are-objective-facts-with-no-overall-score": "هذه حقائق موضوعية بدون تقييم عام. «غير معروف» يعني أن المعلومة لم يتم الحصول عليها بعد."
   },
   "bulkActionToolbar": {
-    "all-selected-archived-unstar-disabled": "جميع المستودعات المحددة مؤرشفة ولا يمكن إزالة النجمة عنها (قيود GitHub)"
+    "all-selected-archived-unstar-disabled": "جميع المستودعات المحددة مؤرشفة ولا يمكن إزالة النجمة عنها (قيود GitHub)",
+    "unstarring-progress": "جارٍ إزالة النجوم {{current}}/{{total}}"
   },
   "deepLink": {
     "sign-in-required": "يرجى تسجيل الدخول إلى GitHub أولًا للتعامل مع هذا الرابط.",

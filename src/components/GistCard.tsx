@@ -2,14 +2,18 @@
 
 
 
+import { formatDate, parseValidDate } from '../i18n/format';
 import { useT } from '../i18n/useT';
 import React, { useMemo } from 'react';
 import { Bot, Clock, Copy, PenLine, ExternalLink, FileCode2, LoaderCircle, StarOff, Trash2, User } from 'lucide-react';
 import type { Gist } from '../types';
+import { useAppStore } from '../store/useAppStore';
 import { useDialog } from '../hooks/useDialog';
 import { safeWriteText } from '../utils/clipboardUtils';
 import { getGistFileCount, getGistPrimaryLanguage, getGistTitle } from '../utils/gistUtils';
 import { Button } from './ui/button';
+import { AISetupIndicatorDot, AISetupPopover } from './AISetupPopover';
+import type { AIConfigStatus } from '../utils/configGuards';
 
 interface GistCardProps {
   gist: Gist;
@@ -21,6 +25,7 @@ interface GistCardProps {
   onDeleted?: (gistId: string) => void;
   onUnstarred: (gistId: string) => void;
   onAnalyze?: (gist: Gist) => void | Promise<void>;
+  aiConfigStatus?: AIConfigStatus;
   onUnstar?: (gist: Gist, onUnstarred?: (gistId: string) => void) => void | Promise<void>;
   onDelete?: (gist: Gist, onDeleted?: (gistId: string) => void) => void | Promise<void>;
 }
@@ -35,14 +40,17 @@ const GistCardComponent: React.FC<GistCardProps> = ({
   onDeleted,
   onUnstarred,
   onAnalyze,
+  aiConfigStatus,
   onUnstar,
   onDelete,
 }) => {
   const { toast } = useDialog();
+  const language = useAppStore((state) => state.language);
   const t = useT('gists');
   const title = getGistTitle(gist);
   const primaryLanguage = getGistPrimaryLanguage(gist);
   const fileCount = getGistFileCount(gist);
+  const updatedDate = parseValidDate(gist.updated_at);
 
   const fileNames = useMemo(() =>
     Object.values(gist.files || {}).slice(0, 3).map(file => file.filename).join(', '),
@@ -85,11 +93,11 @@ const GistCardComponent: React.FC<GistCardProps> = ({
             </span>
             <span className="inline-flex items-center gap-1.5">
               <Clock className="size-3.5 shrink-0" />
-              {new Date(gist.updated_at).toLocaleDateString()}
+              {updatedDate ? formatDate(updatedDate, language) : ''}
             </span>
             <span className="inline-flex items-center gap-1.5">
               <FileCode2 className="size-3.5 shrink-0" />
-              {fileCount} {t('gistCard.files')}
+              {t('gistCard.file-count', { count: fileCount })}
             </span>
             {primaryLanguage && <span className="rounded-xs bg-fill-hover px-1.5 py-px text-caption font-medium text-secondary">{primaryLanguage}</span>}
             <span className="rounded-xs bg-fill-hover px-1.5 py-px text-caption text-tertiary">{gist.public ? t('gistCard.public') : t('gistCard.secret')}</span>
@@ -97,16 +105,32 @@ const GistCardComponent: React.FC<GistCardProps> = ({
         </div>
 
         <div className="app-row-actions flex shrink-0 items-center">
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={handleAnalyze}
-            disabled={isAnalyzing}
-            className="app-row-action"
-            title={t('gistCard.ai-analyze')}
-          >
-            {isAnalyzing ? <LoaderCircle className="size-3.5 animate-spin" /> : <Bot className="size-3.5" />}
-          </Button>
+          {aiConfigStatus && !aiConfigStatus.isConfigured ? (
+            <AISetupPopover reason={aiConfigStatus.reason} stopPropagation>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={(event) => event.stopPropagation()}
+                className="app-row-action relative"
+                title={t('gistCard.ai-analyze')}
+                aria-label={t('gistCard.ai-analyze')}
+              >
+                <Bot className="size-3.5" />
+                <AISetupIndicatorDot className="absolute right-1 top-1" />
+              </Button>
+            </AISetupPopover>
+          ) : (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={handleAnalyze}
+              disabled={isAnalyzing}
+              className="app-row-action"
+              title={t('gistCard.ai-analyze')}
+            >
+              {isAnalyzing ? <LoaderCircle className="size-3.5 animate-spin" /> : <Bot className="size-3.5" />}
+            </Button>
+          )}
           <Button
             type="button"
             variant="ghost"

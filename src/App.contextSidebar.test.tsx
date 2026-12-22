@@ -22,7 +22,8 @@ const mocks = vi.hoisted(() => {
       sortBy: 'stars',
       sortOrder: 'desc',
     },
-    repositories: [],
+    repositories: [] as Array<Record<string, unknown>>,
+    releaseSubscriptions: new Set<number>(),
     githubToken: 'test-token',
     setSelectedCategory: vi.fn(),
     similarView: null,
@@ -276,30 +277,16 @@ vi.mock('./features/forks/hooks/useForkTimelineActions', () => ({
 vi.mock('./features/settings/hooks/useBackendAvailability', () => ({
   useBackendAvailability: () => false,
 }));
-vi.mock('./features/settings/hooks/useVectorSearchActions', () => ({
-  useVectorSearchActions: () => ({ unindexedRepoCount: 0 }),
+vi.mock('./features/settings/hooks/useUnindexedRepoCount', () => ({
+  useUnindexedRepoCount: () => 0,
 }));
 vi.mock('./components/ReleaseSourceSettingsModal', () => ({
   ReleaseSourceSettingsModal: () => null,
 }));
 vi.mock('./components/ReleaseCard', () => ({ default: () => null }));
 vi.mock('./components/ForkCard', () => ({ default: () => null }));
-vi.mock('./components/settings', () => ({
-  AppearancePanel: () => <div data-testid="AppearancePanel-content" />,
+vi.mock('./components/settings/GeneralPanel', () => ({
   GeneralPanel: () => <div data-testid="GeneralPanel-content" />,
-  AIConfigPanel: () => <div data-testid="AIConfigPanel-content" />,
-  WebDAVPanel: () => <div data-testid="WebDAVPanel-content" />,
-  BackupPanel: () => <div data-testid="BackupPanel-content" />,
-  BackendPanel: () => <div data-testid="BackendPanel-content" />,
-  CategoryPanel: () => <div data-testid="CategoryPanel-content" />,
-  DataManagementPanel: () => <div data-testid="DataManagementPanel-content" />,
-  NetworkPanel: () => <div data-testid="NetworkPanel-content" />,
-  DiagnosticLogsPanel: () => <div data-testid="DiagnosticLogsPanel-content" />,
-  MenuManagementPanel: () => <div data-testid="MenuManagementPanel-content" />,
-  StarSyncPanel: () => <div data-testid="StarSyncPanel-content" />,
-  VectorSearchSettings: () => <div data-testid="VectorSearchSettings-content" />,
-  McpSettingsPanel: () => <div data-testid="McpSettingsPanel-content" />,
-  PluginSettingsPanel: () => <div data-testid="PluginSettingsPanel-content" />,
 }));
 
 vi.mock('./components/GistCard', () => ({ GistCard: () => null }));
@@ -358,22 +345,55 @@ const switchView = async (
   });
 };
 
+const getActiveSidebars = () =>
+  Array.from(document.querySelectorAll<HTMLElement>('[data-keep-alive-view][data-active="true"] [data-context-sidebar]'));
+
 const expectNoForeignControls = () => {
-  expect(screen.queryByLabelText('仓库分类')).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: '添加分类' })).not.toBeInTheDocument();
-  expect(screen.queryByText('显示范围')).not.toBeInTheDocument();
-  expect(screen.queryByText('设置标签页')).not.toBeInTheDocument();
-  expect(screen.queryByText('拥有者:')).not.toBeInTheDocument();
+  const activePane = document.querySelector<HTMLElement>('[data-keep-alive-view][data-active="true"]');
+  expect(activePane).not.toBeNull();
+  const scoped = within(activePane as HTMLElement);
+  expect(scoped.queryByLabelText('仓库分类')).not.toBeInTheDocument();
+  expect(scoped.queryByRole('button', { name: '添加分类' })).not.toBeInTheDocument();
+  expect(scoped.queryByText('显示范围')).not.toBeInTheDocument();
+  expect(scoped.queryByText('设置标签页')).not.toBeInTheDocument();
+  expect(scoped.queryByText('拥有者:')).not.toBeInTheDocument();
 };
 
 describe('App route-aware context sidebars', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.storeState.currentView = 'repositories';
+    mocks.storeState.repositories = [
+      {
+        id: 1,
+        name: 'demo-repo',
+        full_name: 'owner/demo-repo',
+        description: 'Demo repository',
+        html_url: 'https://github.com/owner/demo-repo',
+        stargazers_count: 10,
+        forks_count: 1,
+        forks: 1,
+        language: 'TypeScript',
+        created_at: '2026-01-01T00:00:00.000Z',
+        updated_at: '2026-01-01T00:00:00.000Z',
+        pushed_at: '2026-01-01T00:00:00.000Z',
+        owner: { login: 'owner', avatar_url: 'https://example.com/a.png' },
+        topics: [],
+      },
+    ];
     window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
     if (typeof Element.prototype.scrollTo !== 'function') {
       Element.prototype.scrollTo = vi.fn();
     }
+  });
+
+  it('repositories 路由零仓库且无筛选时隐藏 CategorySidebar 与 SearchBar，仅渲染首次同步画布', () => {
+    mocks.storeState.repositories = [];
+    renderApp();
+
+    expect(screen.queryByLabelText('仓库分类')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('search-bar')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('repositories 路由：唯一 repositories 侧栏，含分类管理与分类集合，不串台其他路由控件', async () => {
@@ -397,7 +417,7 @@ describe('App route-aware context sidebars', () => {
 
     const sidebar = await screen.findByLabelText('Gist 上下文侧栏', {}, { timeout: 5000 });
     expect(sidebar.getAttribute('data-context-sidebar')).toBe('gists');
-    expect(document.querySelectorAll('[data-context-sidebar]')).toHaveLength(1);
+    expect(getActiveSidebars()).toHaveLength(1);
     expect(within(sidebar).getByRole('button', { name: /^全部 gist/ })).toBeInTheDocument();
     expect(within(sidebar).getByRole('button', { name: /^星标 gist/ })).toBeInTheDocument();
     expect(within(sidebar).getByRole('button', { name: /^我的 gist/ })).toBeInTheDocument();
@@ -411,7 +431,7 @@ describe('App route-aware context sidebars', () => {
 
     const sidebar = await screen.findByLabelText('发现频道', {}, { timeout: 5000 });
     expect(sidebar.getAttribute('data-context-sidebar')).toBe('discovery');
-    expect(document.querySelectorAll('[data-context-sidebar]')).toHaveLength(1);
+    expect(getActiveSidebars()).toHaveLength(1);
     expect(within(sidebar).getByRole('button', { name: /^趋势/ })).toBeInTheDocument();
     expectNoForeignControls();
   });
@@ -423,11 +443,10 @@ describe('App route-aware context sidebars', () => {
 
     const sidebar = await screen.findByLabelText('发布', {}, { timeout: 5000 });
     expect(sidebar.getAttribute('data-context-sidebar')).toBe('releases');
-    expect(document.querySelectorAll('[data-context-sidebar]')).toHaveLength(1);
+    expect(getActiveSidebars()).toHaveLength(1);
     expect(within(sidebar).getByText('收件箱')).toBeInTheDocument();
     expect(within(sidebar).getByRole('button', { name: 'Release 来源设置' })).toBeInTheDocument();
-    expect(screen.queryByLabelText('仓库分类')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '添加分类' })).not.toBeInTheDocument();
+    expectNoForeignControls();
   });
 
   it('forks 路由：唯一 forks 侧栏，拥有者属于页面作用域且不串台仓库分类', async () => {
@@ -437,13 +456,14 @@ describe('App route-aware context sidebars', () => {
 
     const sidebar = await screen.findByLabelText('复刻', {}, { timeout: 5000 });
     expect(sidebar.getAttribute('data-context-sidebar')).toBe('forks');
-    expect(document.querySelectorAll('[data-context-sidebar]')).toHaveLength(1);
+    expect(getActiveSidebars()).toHaveLength(1);
     expect(within(sidebar).getByRole('button', { name: /^全部复刻/ })).toBeInTheDocument();
     expect(within(sidebar).queryByText('上游仓库')).not.toBeInTheDocument();
     expect(sidebar.querySelector('[role="combobox"]')).toBeNull();
     expect(screen.getAllByRole('combobox', { name: '拥有者:' })[0].closest('[data-context-sidebar]')).toBeNull();
-    expect(screen.queryByLabelText('仓库分类')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '添加分类' })).not.toBeInTheDocument();
+    const activePane = document.querySelector<HTMLElement>('[data-keep-alive-view="forks"][data-active="true"]');
+    expect(within(activePane as HTMLElement).queryByLabelText('仓库分类')).not.toBeInTheDocument();
+    expect(within(activePane as HTMLElement).queryByRole('button', { name: '添加分类' })).not.toBeInTheDocument();
   });
 
   it('settings 路由：唯一 settings 侧栏，含设置标签且不串台仓库分类', async () => {
@@ -453,27 +473,38 @@ describe('App route-aware context sidebars', () => {
 
     const sidebar = await screen.findByLabelText('设置', {}, { timeout: 5000 });
     expect(sidebar.getAttribute('data-context-sidebar')).toBe('settings');
-    expect(document.querySelectorAll('[data-context-sidebar]')).toHaveLength(1);
+    expect(getActiveSidebars()).toHaveLength(1);
     expect(within(sidebar).getByRole('tablist', { name: '设置标签页' })).toBeInTheDocument();
-    expect(screen.queryByLabelText('仓库分类')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '添加分类' })).not.toBeInTheDocument();
+    const activePane = document.querySelector<HTMLElement>('[data-keep-alive-view="settings"][data-active="true"]');
+    expect(within(activePane as HTMLElement).queryByLabelText('仓库分类')).not.toBeInTheDocument();
+    expect(within(activePane as HTMLElement).queryByRole('button', { name: '添加分类' })).not.toBeInTheDocument();
   });
 
-  it('连续切换路由时上一路由的侧栏被卸载，不残留重复 data-context-sidebar', async () => {
+  it('连续切换路由时已访问视图保持挂载但非激活视图隐藏且 inert，仅暴露唯一激活侧栏', async () => {
     const { rerender } = renderApp();
     await screen.findByLabelText('仓库分类');
-    expect(document.querySelectorAll('[data-context-sidebar]')).toHaveLength(1);
+    expect(getActiveSidebars()).toHaveLength(1);
 
     await switchView(rerender, 'gists');
     await waitFor(() => {
-      expect(document.querySelectorAll('[data-context-sidebar]')).toHaveLength(1);
+      expect(getActiveSidebars()).toHaveLength(1);
+      expect(getActiveSidebars()[0]?.getAttribute('data-context-sidebar')).toBe('gists');
     });
-    expect(document.querySelector('[data-context-sidebar]')?.getAttribute('data-context-sidebar')).toBe('gists');
+    const inactiveReposPane = document.querySelector<HTMLElement>('[data-keep-alive-view="repositories"]');
+    expect(inactiveReposPane?.getAttribute('data-active')).toBe('false');
+    expect(inactiveReposPane?.getAttribute('aria-hidden')).toBe('true');
+    expect(inactiveReposPane?.hasAttribute('hidden')).toBe(true);
+    expect(inactiveReposPane?.hasAttribute('inert')).toBe(true);
 
     await switchView(rerender, 'repositories');
     await waitFor(() => {
-      expect(document.querySelectorAll('[data-context-sidebar]')).toHaveLength(1);
+      expect(getActiveSidebars()).toHaveLength(1);
+      expect(getActiveSidebars()[0]?.getAttribute('data-context-sidebar')).toBe('repositories');
     });
-    expect(document.querySelector('[data-context-sidebar]')?.getAttribute('data-context-sidebar')).toBe('repositories');
+    const inactiveGistsPane = document.querySelector<HTMLElement>('[data-keep-alive-view="gists"]');
+    expect(inactiveGistsPane?.getAttribute('data-active')).toBe('false');
+    expect(inactiveGistsPane?.getAttribute('aria-hidden')).toBe('true');
+    expect(inactiveGistsPane?.hasAttribute('hidden')).toBe(true);
+    expect(inactiveGistsPane?.hasAttribute('inert')).toBe(true);
   });
 });

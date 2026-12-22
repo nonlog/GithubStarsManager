@@ -18,10 +18,12 @@
     "preview": "預覽儲存庫",
     "checking": "正在核對儲存庫…",
     "starring": "正在加入星號…",
-    "star-selected": "Star 已選的 {{count}} 個儲存庫",
+    "star-selected_one": "Star 已選的 {{count}} 個儲存庫",
+    "star-selected_other": "Star 已選的 {{count}} 個儲存庫",
     "selected": "已選擇 {{count}} 個",
     "completed": "已 Star {{count}} 個",
-    "duplicates": "已略過 {{count}} 個重複連結",
+    "duplicates_one": "已略過 {{count}} 個重複連結",
+    "duplicates_other": "已略過 {{count}} 個重複連結",
     "sign-in": "請先登入 GitHub。",
     "no-repositories": "未找到 GitHub 儲存庫。",
     "too-many-repositories": "每次最多匯入 50 個儲存庫。",
@@ -173,7 +175,12 @@
     "sync-scope-stars-and-lists": "星標儲存庫與 GitHub Lists",
     "change-scope": "變更範圍",
     "foreground-keep-tab-open-hint": "前景執行中 — 請保持此分頁開啟且裝置不進入休眠",
-    "clear-search-and-filters": "清除搜尋與篩選"
+    "clear-search-and-filters": "清除搜尋與篩選",
+    "sync-scope-heading": "同步範圍",
+    "sync-scope-stars-only-full": "僅同步星標儲存庫",
+    "sync-scope-stars-and-lists-full": "同步星標儲存庫與 GitHub Lists",
+    "sync-scope-stars-only-hint": "拉取全部已加星標的儲存庫",
+    "sync-scope-stars-and-lists-hint": "同時拉取 GitHub Lists 作為標籤與分類"
   },
   "useBulkRepositoryActions": {
     "unstar-confirmation": "取消Star確認",
@@ -193,7 +200,8 @@
     "all-selected-archived": "所選倉庫均已封存，GitHub 限制了對其的 Star/Unstar 操作。",
     "archived-repositories-skipped_one": "\n已略過 {{count}} 個已封存倉庫（GitHub 限制了對其的 Star/Unstar 操作）：\n{{repos}}",
     "archived-repositories-skipped_other": "\n已略過 {{count}} 個已封存倉庫（GitHub 限制了對其的 Star/Unstar 操作）：\n{{repos}}",
-    "failed-archived-reason": "{{repo}}（已封存，GitHub 限制 Star/Unstar）"
+    "failed-archived-reason": "{{repo}}（已封存，GitHub 限制 Star/Unstar）",
+    "bulk-unstar-stopped": "已停止批次取消星標：成功 {{unstarred}} 個，失敗 {{failed}} 個，剩餘 {{remaining}} 個{{failures}}"
   },
   "useRepositoryAnalysisJob": {
     "stop-ai-analysis": "停止AI分析",
@@ -313,7 +321,8 @@
     "these-are-objective-facts-with-no-overall-score": "以上為客觀事實，不含健康總分。「未知」表示尚未取得該事實。"
   },
   "bulkActionToolbar": {
-    "all-selected-archived-unstar-disabled": "所選倉庫均已封存，無法取消 Star（GitHub 限制）"
+    "all-selected-archived-unstar-disabled": "所選倉庫均已封存，無法取消 Star（GitHub 限制）",
+    "unstarring-progress": "正在取消星標 {{current}}/{{total}}"
   },
   "deepLink": {
     "sign-in-required": "請先登入 GitHub 後再處理此連結。",

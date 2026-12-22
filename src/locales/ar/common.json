@@ -24,5 +24,27 @@
     "open-ai-settings": "فتح إعدادات الذكاء الاصطناعي",
     "webdav-not-configured": "يرجى إعداد وتفعيل خدمة WebDAV أولاً.",
     "configure-webdav": "إعداد WebDAV"
+  },
+  "overlayLoading": {
+    "close": "إغلاق",
+    "loading": "جارٍ التحميل…",
+    "loading-readme": "جارٍ تحميل README…",
+    "loading-releases": "جارٍ تحميل الإصدارات…",
+    "loading-editor": "جارٍ تحميل محرر المستودع…",
+    "loading-chat-history": "جارٍ تحميل سجل المحادثات…",
+    "loading-batch-import": "جارٍ تحميل الاستيراد المجمع للنجوم…",
+    "loading-bulk-actions": "جارٍ تحميل الإجراءات المجمعة…",
+    "loading-bulk-categorize": "جارٍ تحميل التصنيف المجمع…",
+    "loading-bulk-restore": "جارٍ تحميل الاستعادة المجمعة…",
+    "loading-plugin-page": "جارٍ تحميل صفحة الإضافة…"
+  },
+  "aiSetupPopover": {
+    "title": "لم يتم إعداد مزوّد الذكاء الاصطناعي",
+    "optional-badge": "اختياري",
+    "description-missing": "ميزات الذكاء الاصطناعي اختيارية. أضف مزوّد ذكاء اصطناعي في الإعدادات لتفعيل التحليل والملخصات.",
+    "description-key-invalid": "تعذّر تحميل مفتاح API المحفوظ للذكاء الاصطناعي أو أنه فارغ. أعد إدخاله في الإعدادات للمتابعة.",
+    "description-incomplete": "ينقص مزوّد الذكاء الاصطناعي النشط بعض الحقول المطلوبة. تحقّق من نقطة النهاية ومفتاح API واسم النموذج في الإعدادات.",
+    "not-now": "ليس الآن",
+    "setup-hint": "إعداد الذكاء الاصطناعي اختياري — انقر للتهيئة"
   }
 }

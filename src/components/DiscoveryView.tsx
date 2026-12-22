@@ -3,9 +3,11 @@
 
 
 import { discoveryChannelName, discoveryPlatformName } from '../i18n/discoveryNames';
+import { formatDate, parseValidDate } from '../i18n/format';
 import { useT } from '../i18n/useT';
 import type { AppLanguage } from '../i18n/languages';
 import { Button } from './ui/button';
+import { DiscoveryCardSkeletonList } from './ui/skeleton';
 import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import {
   RefreshCw,
@@ -31,7 +33,11 @@ import { SiWindows } from './SiWindows';
 import { useAppStore } from '../store/useAppStore';
 import { getDiscoveryRepoKeys } from '../utils/repositoryIdentity';
 import { buildDiscoverySearchKey, getLastSettledSearchKey, useDiscoveryActions } from '../features/discovery/hooks/useDiscoveryActions';
+import { useAIConfigStatus } from '../hooks/useAIConfigStatus';
+import { AISetupIndicatorDot, AISetupPopover } from './AISetupPopover';
 import { useWebScrapeSupport } from '../hooks/useWebScrapeSupport';
+import { useSearchShortcuts } from '../hooks/useSearchShortcuts';
+import { useKeepAliveViewActive } from '../hooks/useKeepAliveViewActive';
 import { DiscoverySidebar } from './DiscoverySidebar';
 import { DiscoveryChannelMenu } from './DiscoveryChannelMenu';
 import { TrendingHistoryPanel } from '../features/discovery/components/TrendingHistoryPanel';
@@ -460,6 +466,7 @@ const DataStats: React.FC<DataStatsProps> = ({ currentCount, totalCount }) => {
 };
 
 export const DiscoveryView: React.FC = React.memo(() => {
+  const isViewActive = useKeepAliveViewActive();
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const toggleDiscoveryChannel = useAppStore(state => state.toggleDiscoveryChannel);
   const { supported: scrapeSupport, settled: scrapeSupportSettled } = useWebScrapeSupport();
@@ -510,13 +517,29 @@ export const DiscoveryView: React.FC = React.memo(() => {
     telegramSyncStatus,
     t,
     isAnalyzing,
+    aiConfigStatus: hookAIConfigStatus,
     refreshChannel,
     handleAnalyzePage,
     handleAbortAnalysis,
     handleAbortSearch,
   } = useDiscoveryActions(scrollContainerRef);
+  const fallbackAIConfigStatus = useAIConfigStatus();
+  const aiConfigStatus = hookAIConfigStatus ?? fallbackAIConfigStatus;
 
   const [searchInput, setSearchInput] = useState(discoverySearchQuery);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useSearchShortcuts({
+    inputRef: searchInputRef,
+    enabled: selectedDiscoveryChannel === 'search',
+    onFocusSearch: () => {
+      searchInputRef.current?.focus();
+    },
+    onClearSearch: () => {
+      setSearchInput('');
+      setDiscoverySearchQuery('');
+    },
+  });
   
   const sidebarRef = useRef<HTMLDivElement>(null);
   // X 推文频道：关注列表设置弹窗
@@ -713,8 +736,8 @@ export const DiscoveryView: React.FC = React.memo(() => {
   }, [githubToken, discoverySelectedTopic, discoveryPlatform, selectedDiscoveryChannel, refreshChannel]);
 
   const formatLastRefresh = useCallback((timestamp: string | null) => {
-    if (!timestamp) return '';
-    const date = new Date(timestamp);
+    const date = parseValidDate(timestamp);
+    if (!date) return '';
     const now = new Date();
     const diffMs = now.getTime() - date.getTime();
     const diffMin = Math.floor(diffMs / (1000 * 60));
@@ -722,8 +745,8 @@ export const DiscoveryView: React.FC = React.memo(() => {
     if (diffMin < 60) return t('discoveryView.diffmin-m-ago', { diffMin: diffMin });
     const diffHours = Math.floor(diffMin / 60);
     if (diffHours < 24) return t('discoveryView.diffhours-h-ago', { diffHours: diffHours });
-    return date.toLocaleDateString();
-  }, [t]);
+    return formatDate(date, language);
+  }, [language, t]);
 
   // 处理滚动事件：保存滚动位置、控制工具栏显示、控制侧栏固定
   const handleScroll = useCallback(() => {
@@ -750,8 +773,9 @@ export const DiscoveryView: React.FC = React.memo(() => {
     }, 1500);
   }, []);
 
-  // 监听 window 滚动事件
+  // 监听 window 滚动事件（仅当前可见视图响应，隐藏的 keep-alive 视图不抢滚动状态）
   useEffect(() => {
+    if (!isViewActive) return;
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => {
       window.removeEventListener('scroll', handleScroll);
@@ -759,7 +783,7 @@ export const DiscoveryView: React.FC = React.memo(() => {
         clearTimeout(scrollTimeoutRef.current);
       }
     };
-  }, [handleScroll]);
+  }, [handleScroll, isViewActive]);
 
   const handleSearch = useCallback(() => {
     if (selectedDiscoveryChannel === 'search') {
@@ -1058,7 +1082,7 @@ export const DiscoveryView: React.FC = React.memo(() => {
                         <X className="size-3.5" />
                       </Button>
                     </div>
-                  ) : (
+                  ) : aiConfigStatus.isConfigured ? (
                     <Button
                       type="button"
                       variant="primary"
@@ -1070,6 +1094,20 @@ export const DiscoveryView: React.FC = React.memo(() => {
                       <Bot className="size-3.5" />
                       <span className="hidden sm:inline">{t('discoveryView.ai-analyze')}</span>
                     </Button>
+                  ) : (
+                    <AISetupPopover reason={aiConfigStatus.reason}>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={currentIsLoading}
+                        className="shrink-0 gap-1.5 text-secondary hover:text-foreground"
+                        title={t('discoveryView.analyze-with-ai')}
+                      >
+                        <Bot className="size-3.5" />
+                        <span className="hidden sm:inline">{t('discoveryView.ai-analyze')}</span>
+                        <AISetupIndicatorDot />
+                      </Button>
+                    </AISetupPopover>
                   )}
                   <DataStats
                     currentCount={allRepos.length}
@@ -1107,13 +1145,16 @@ export const DiscoveryView: React.FC = React.memo(() => {
                   <div className="flex-1 relative">
                     <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-tertiary" />
                     <Input
+                      ref={searchInputRef}
                       type="text"
                       aria-label={discoverySearchMode === 'semantic'
                         ? t('discoveryView.search-mode-semantic-placeholder')
                         : t('discoveryView.search-repositories')}
                       value={searchInput}
                       onChange={(e) => setSearchInput(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.nativeEvent.isComposing) handleSearch();
+                      }}
                       placeholder={discoverySearchMode === 'semantic'
                         ? t('discoveryView.search-mode-semantic-placeholder')
                         : t('discoveryView.search-repositories-2')}
@@ -1204,23 +1245,18 @@ export const DiscoveryView: React.FC = React.memo(() => {
             )}
 
             {currentIsLoading && allRepos.length === 0 && (
-              <div className="flex flex-col items-center justify-center py-16 gap-3">
-                <LoaderCircle className="size-7 animate-spin text-accent-text" />
-                <div className="text-center space-y-1">
-                  <p className="text-label font-medium text-foreground">
-                    {t('discoveryView.fetching-data')}
-                  </p>
-                  <p className="text-label-sm text-tertiary tabular-nums">
-                    {selectedDiscoveryChannel === 'weekly' && weeklyStatusText
-                      ? weeklyStatusText
-                      : selectedDiscoveryChannel === 'x-tweet' && xTweetStatusText
-                      ? xTweetStatusText
-                      : selectedDiscoveryChannel === 'telegram' && telegramStatusText
-                      ? telegramStatusText
-                      : t('discoveryView.waiting-for-github-api-response')}
-                  </p>
-                </div>
-              </div>
+              <DiscoveryCardSkeletonList
+                primaryStatus={t('discoveryView.fetching-data')}
+                secondaryStatus={
+                  selectedDiscoveryChannel === 'weekly' && weeklyStatusText
+                    ? weeklyStatusText
+                    : selectedDiscoveryChannel === 'x-tweet' && xTweetStatusText
+                    ? xTweetStatusText
+                    : selectedDiscoveryChannel === 'telegram' && telegramStatusText
+                    ? telegramStatusText
+                    : t('discoveryView.waiting-for-github-api-response')
+                }
+              />
             )}
 
             {!currentIsLoading && allRepos.length === 0 && (

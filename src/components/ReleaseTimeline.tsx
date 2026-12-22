@@ -18,6 +18,7 @@ import {
   DropdownMenuTrigger,
 } from './ui/dropdown-menu';
 import { useIsMobile } from '../hooks/useIsMobile';
+import { useSearchShortcuts } from '../hooks/useSearchShortcuts';
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import {
   Package,
@@ -771,6 +772,18 @@ export const ReleaseTimeline: React.FC = () => {
 
   const isMobile = useIsMobile();
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useSearchShortcuts({
+    inputRef: searchInputRef,
+    onFocusSearch: () => {
+      searchInputRef.current?.focus();
+    },
+    onClearSearch: () => {
+      setReleaseSearchQuery('');
+      setCurrentPage(1);
+    },
+  });
 
   useEffect(() => {
     if (!isMobile && mobileFiltersOpen) {
@@ -933,6 +946,7 @@ export const ReleaseTimeline: React.FC = () => {
         <div className="relative app-release-search-field">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-tertiary" />
           <Input
+            ref={searchInputRef}
             type="text"
             placeholder={t('releaseTimeline.search-releases')}
             value={searchQuery}
@@ -1014,6 +1028,7 @@ export const ReleaseTimeline: React.FC = () => {
           <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-tertiary" aria-hidden="true" />
             <Input
+              ref={searchInputRef}
               type="text"
               placeholder={t('releaseTimeline.search-releases')}
               value={searchQuery}
@@ -1155,7 +1170,7 @@ export const ReleaseTimeline: React.FC = () => {
             >
               <span className="app-side-item-label">
                 <Mail className="h-4 w-4" />
-                <span>{t('releaseTimeline.unread')}</span>
+                <span>{t('releaseTimeline.unread-filter')}</span>
               </span>
               <span className="app-side-count">{unreadCount}</span>
             </Button>

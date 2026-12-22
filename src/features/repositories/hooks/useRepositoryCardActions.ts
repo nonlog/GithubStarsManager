@@ -1,10 +1,12 @@
 
+import { formatDate, parseValidDate } from '../../../i18n/format';
 import { useT } from '../../../i18n/useT';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { Category, ReleaseSourceId, Repository } from '../../../types';
 import { useAppStore } from '../../../store/useAppStore';
 import { useDialog } from '../../../hooks/useDialog';
+import { useAIConfigStatus } from '../../../hooks/useAIConfigStatus';
 import { AIService, isAbortError } from '../../../services/aiService';
 import { CrossEncoderReranker } from '../../../services/crossEncoderReranker';
 import { runSimilarRepositoryPipeline } from '../../../services/similarRepositoryPipeline';
@@ -14,7 +16,7 @@ import { forceSyncToBackend } from '../../../services/autoSync';
 import { createGitHubApiService } from '../../../services/githubApiFactory';
 import { isGitHubArchivedRepositoryError } from '../../../services/githubApi';
 import { isArchivedRepository } from '../../../utils/repositoryHealth';
-import { requireActiveAIConfig } from '../../../utils/configGuards';
+import { requireActiveAIConfig, type AIConfigStatus } from '../../../utils/configGuards';
 import { logger } from '../../../services/logger';
 import {
   formatReleaseSourceLabels,
@@ -45,6 +47,7 @@ export interface RepositoryCardActions {
   isUnstarring: boolean;
   isArchived: boolean;
   vectorSearchAvailable: boolean;
+  aiConfigStatus?: AIConfigStatus;
 }
 
 /**
@@ -183,7 +186,11 @@ export const useRepositoryCardActions = ({
     }
 
     if (repository.analyzed_at) {
-      const confirmMessage = t('useRepositoryCardActions.this-repository-was-analyzed-on-v1-do-you-want-t', { v1: new Date(repository.analyzed_at).toLocaleString() });
+      const analyzedDate = parseValidDate(repository.analyzed_at);
+      const formattedAnalyzedAt = analyzedDate
+        ? formatDate(analyzedDate, language, { dateStyle: 'medium', timeStyle: 'short' })
+        : repository.analyzed_at;
+      const confirmMessage = t('useRepositoryCardActions.this-repository-was-analyzed-on-v1-do-you-want-t', { v1: formattedAnalyzedAt });
 
       if (!await confirm(
         t('useRepositoryCardActions.re-analyze-confirmation'),
@@ -480,6 +487,8 @@ export const useRepositoryCardActions = ({
     }
   }, [confirm, deleteRepository, githubToken, isArchived, repository, toast, t]);
 
+  const aiConfigStatus = useAIConfigStatus();
+
   return useMemo(() => ({
     analyze,
     findSimilar,
@@ -495,8 +504,10 @@ export const useRepositoryCardActions = ({
     isUnstarring,
     isArchived,
     vectorSearchAvailable,
+    aiConfigStatus,
   }), [
     activeReleaseSources,
+    aiConfigStatus,
     analyze,
     externalReleaseSources,
     findSimilar,

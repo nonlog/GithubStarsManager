@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { MessageSquareText, Settings2, Undo2 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { useT } from '../i18n/useT';
+import { useKeepAliveViewActive } from '../hooks/useKeepAliveViewActive';
 import type { Repository } from '../types';
 import type { RepositoryChatMessage, RepositoryChatSession, ToolEvidence } from '../types/repositoryChat';
 import { useAppStore } from '../store/useAppStore';
@@ -17,6 +18,7 @@ import { formatAnswerForCopy, stripCitationsForCopy } from '../features/reposito
 import { RepositoryChatHistoryPanel } from './RepositoryChatHistoryPanel';
 import { Button } from './ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from './ui/sheet';
+import { Skeleton } from './ui/skeleton';
 
 interface RepositoryChatSheetProps {
   isOpen: boolean;
@@ -65,15 +67,22 @@ const RepositoryChatSheet: React.FC<RepositoryChatSheetProps> = ({
 }) => {
   const {
     language,
+    currentView,
     setCurrentView,
+    setSettingsReturnView,
     repositoryChatSettings,
     setRepositoryChatSettings,
   } = useAppStore(useShallow((state) => ({
     language: state.language,
+    currentView: state.currentView,
     setCurrentView: state.setCurrentView,
+    setSettingsReturnView: state.setSettingsReturnView,
     repositoryChatSettings: state.repositoryChatSettings,
     setRepositoryChatSettings: state.setRepositoryChatSettings,
   })));
+  const isViewActive = useKeepAliveViewActive();
+  const isRepositoriesViewActive = currentView === undefined || currentView === 'repositories';
+  const effectiveOpen = isOpen && isViewActive && isRepositoriesViewActive;
   const t = useT('chat');
   const { toast } = useDialog();
   const [draft, setDraft] = useState('');
@@ -137,15 +146,6 @@ const RepositoryChatSheet: React.FC<RepositoryChatSheetProps> = ({
       return;
     }
     setShowHistory(window.matchMedia?.('(min-width: 900px)').matches ?? false);
-    try {
-      const pending = JSON.parse(sessionStorage.getItem('gsm:repository-chat-return') || 'null') as { repoId?: unknown; draft?: unknown } | null;
-      if (pending?.repoId === repository.id && typeof pending.draft === 'string') {
-        setDraft(pending.draft);
-        sessionStorage.removeItem('gsm:repository-chat-return');
-      }
-    } catch {
-      sessionStorage.removeItem('gsm:repository-chat-return');
-    }
   }, [isOpen, repository.id]);
 
   useEffect(() => () => {
@@ -274,8 +274,12 @@ const RepositoryChatSheet: React.FC<RepositoryChatSheetProps> = ({
   }, [restoreSession]);
 
   const navigateToAiSettings = () => {
-    sessionStorage.setItem('gsm:repository-chat-return', JSON.stringify({ repoId: repository.id, draft }));
-    sessionStorage.setItem('gsm:pending-settings-tab', 'ai');
+    try {
+      sessionStorage.setItem('gsm:pending-settings-tab', 'ai');
+    } catch {
+      // Ignore storage restrictions and still attempt view + event navigation.
+    }
+    setSettingsReturnView?.('repositories');
     setCurrentView('settings');
     window.dispatchEvent(new CustomEvent('gsm:navigate-to-settings-tab', { detail: { tab: 'ai' } }));
   };
@@ -321,7 +325,7 @@ const RepositoryChatSheet: React.FC<RepositoryChatSheetProps> = ({
   };
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!effectiveOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       const command = event.metaKey || event.ctrlKey;
       if (command && event.shiftKey && event.key.toLowerCase() === 'o') {
@@ -334,7 +338,7 @@ const RepositoryChatSheet: React.FC<RepositoryChatSheetProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, startNewConversation]);
+  }, [effectiveOpen, startNewConversation]);
 
   const isCopyable = useMemo(() => (message: RepositoryChatMessage): boolean => (
     message.role === 'assistant'
@@ -346,7 +350,9 @@ const RepositoryChatSheet: React.FC<RepositoryChatSheetProps> = ({
   ), [t]);
 
   return (
-    <Sheet open={isOpen} onOpenChange={(open) => !open && onClose()}>
+    <Sheet open={effectiveOpen} onOpenChange={(open) => {
+      if (!open && isRepositoriesViewActive) onClose();
+    }}>
       <SheetContent
         side="right"
         className={`gap-0 p-0 ${fullscreen ? 'inset-0 left-0 right-0 w-screen max-w-none sm:max-w-none' : 'w-[min(100vw-1rem,56rem)] sm:max-w-none'}`}
@@ -428,9 +434,9 @@ const RepositoryChatSheet: React.FC<RepositoryChatSheetProps> = ({
                   </div>
                 ) : isLoading ? (
                   <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 pt-8" role="status" aria-label={t('repositoryChatSheet.restoring-conversation')}>
-                    <div className="ml-auto h-11 w-2/3 animate-pulse rounded-lg bg-fill-hover" />
-                    <div className="h-24 w-full animate-pulse rounded-lg bg-fill-hover" />
-                    <div className="h-16 w-4/5 animate-pulse rounded-lg bg-fill-hover" />
+                    <Skeleton className="ml-auto h-11 w-2/3 rounded-lg" />
+                    <Skeleton className="h-24 w-full rounded-lg" />
+                    <Skeleton className="h-16 w-4/5 rounded-lg" />
                   </div>
                 ) : !canChat ? (
                   <div className="mx-auto mt-20 flex max-w-md flex-col items-center gap-3 rounded-lg bg-sunken px-6 py-8 text-center">

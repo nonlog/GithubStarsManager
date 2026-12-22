@@ -28,12 +28,17 @@ import { useRepositoryDragStore } from '../store/useRepositoryDragStore';
 import { getAICategory, getDefaultCategory } from '../utils/categoryUtils';
 import { formatDistanceToNow } from 'date-fns';
 import { ErrorBoundary } from './ErrorBoundary';
-import { Dialog, DialogContent, DialogTitle } from './ui/dialog';
+import type { DialogContent } from './ui/dialog';
+import { Avatar } from './ui/avatar';
+import { LazyOverlayFallback } from './ui/lazy-overlay-fallback';
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
 import { NO_LICENSE_SENTINEL, normalizeLicense } from '../utils/licenseFilter';
 import { isArchivedRepository } from '../utils/repositoryHealth';
 import { useRepositoryCardActions } from '../features/repositories/hooks/useRepositoryCardActions';
+import { useAIConfigStatus } from '../hooks/useAIConfigStatus';
+import type { AIConfigStatus } from '../utils/configGuards';
+import { AISetupIndicatorDot, AISetupPopover } from './AISetupPopover';
 import { useTranslatedDescription } from '../hooks/useTranslatedDescription';
 import { getViewportMetrics, subscribeViewportMetrics } from '../hooks/useViewportMetrics';
 import { Button } from './ui/button';
@@ -62,51 +67,41 @@ const LazyRepositoryReleaseSheet = React.lazy(() =>
 );
 
 const ReadmeModalLoadingFallback: React.FC<{
+  label: string;
+  closeLabel: string;
   onClose: () => void;
   onCloseAutoFocus: () => void;
-}> = ({ onClose, onCloseAutoFocus }) => (
-  <Dialog open onOpenChange={(open) => !open && onClose()}>
-    <DialogContent
-      fullscreen
-      aria-describedby={undefined}
-      className="flex flex-col overflow-hidden p-6"
-      onCloseAutoFocus={(event) => {
-        event.preventDefault();
-        onCloseAutoFocus();
-      }}
-    >
-      <DialogTitle className="sr-only">Loading README</DialogTitle>
-      <div className="flex flex-1 flex-col items-center justify-center gap-4" role="status" aria-live="polite">
-        <LoaderCircle className="h-8 w-8 animate-spin text-primary" aria-hidden="true" />
-        <p className="text-muted-foreground">Loading README…</p>
-      </div>
-    </DialogContent>
-  </Dialog>
+}> = ({ label, closeLabel, onClose, onCloseAutoFocus }) => (
+  <LazyOverlayFallback
+    variant="dialog"
+    fullscreen
+    contentVariant="document"
+    title={label}
+    statusText={label}
+    closeLabel={closeLabel}
+    onClose={onClose}
+    onCloseAutoFocus={onCloseAutoFocus}
+  />
 );
 
 const ReleaseSheetLoadingFallback: React.FC<{
+  label: string;
+  closeLabel: string;
   onClose: () => void;
   onCloseAutoFocus: () => void;
   onPointerDownOutside: DialogContentPointerDownOutsideHandler;
-}> = ({ onClose, onCloseAutoFocus, onPointerDownOutside }) => (
-  <Dialog open onOpenChange={(open) => !open && onClose()}>
-    <DialogContent
-      aria-describedby={undefined}
-      className="w-[calc(100%_-_2rem)] max-w-sm p-6"
-      onPointerDownOutside={onPointerDownOutside}
-      onOverlayPointerDown={onPointerDownOutside as unknown as React.PointerEventHandler<HTMLDivElement>}
-      onCloseAutoFocus={(event) => {
-        event.preventDefault();
-        onCloseAutoFocus();
-      }}
-    >
-      <DialogTitle className="sr-only">Loading releases</DialogTitle>
-      <div className="flex min-h-40 flex-col items-center justify-center gap-4" role="status" aria-live="polite">
-        <LoaderCircle className="h-8 w-8 animate-spin text-primary" aria-hidden="true" />
-        <p className="text-muted-foreground">Loading releases…</p>
-      </div>
-    </DialogContent>
-  </Dialog>
+}> = ({ label, closeLabel, onClose, onCloseAutoFocus, onPointerDownOutside }) => (
+  <LazyOverlayFallback
+    variant="dialog"
+    contentVariant="list"
+    title={label}
+    statusText={label}
+    closeLabel={closeLabel}
+    className="max-w-sm"
+    onClose={onClose}
+    onCloseAutoFocus={onCloseAutoFocus}
+    onPointerDownOutside={onPointerDownOutside}
+  />
 );
 
 // Selection-aware button component to centralize selectionMode disable logic
@@ -261,6 +256,7 @@ interface OverflowActionRowProps {
   isActionsMenuOpen?: boolean;
   onActionsMenuOpenChange?: (open: boolean) => void;
   onAnalyze: () => void;
+  aiConfigStatus: AIConfigStatus;
   onAsk?: () => void;
   onToggleReleaseSubscription: () => void;
   onEdit: () => void;
@@ -305,6 +301,7 @@ const OverflowActionRow: React.FC<OverflowActionRowProps> = ({
   isActionsMenuOpen,
   onActionsMenuOpenChange,
   onAnalyze,
+  aiConfigStatus,
   onAsk,
   onToggleReleaseSubscription,
   onEdit,
@@ -457,8 +454,10 @@ const OverflowActionRow: React.FC<OverflowActionRowProps> = ({
     };
   })();
 
+  const [menuAISetupOpen, setMenuAISetupOpen] = useState(false);
+
   const inlineActionNodes: Record<BuiltinRepositoryCardActionId, React.ReactNode> = {
-    analyze: (
+    analyze: aiConfigStatus.isConfigured ? (
       <Tooltip>
         <TooltipTrigger asChild>
           <span className="inline-flex shrink-0">
@@ -470,6 +469,18 @@ const OverflowActionRow: React.FC<OverflowActionRowProps> = ({
         </TooltipTrigger>
         <TooltipContent side="top">{aiButtonTitle}</TooltipContent>
       </Tooltip>
+    ) : (
+      <AISetupPopover reason={aiConfigStatus.reason} stopPropagation>
+        <SelectionAwareButton
+          selectionMode={selectionMode}
+          className={`${mutedIconButtonClass} relative`}
+          aria-label={aiButtonTitle}
+          title={aiButtonTitle}
+        >
+          <Bot className="w-4 h-4" />
+          <AISetupIndicatorDot className="absolute right-1 top-1" />
+        </SelectionAwareButton>
+      </AISetupPopover>
     ),
     ask: (
       <Tooltip>
@@ -553,10 +564,16 @@ const OverflowActionRow: React.FC<OverflowActionRowProps> = ({
     ),
   };
   const menuActionNodes: Record<BuiltinRepositoryCardActionId, React.ReactNode> = {
-    analyze: (
+    analyze: aiConfigStatus.isConfigured ? (
       <DropdownMenuItem disabled={isAnalyzing} onSelect={() => void onAnalyze()}>
         {isAnalyzing ? <LoaderCircle className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Bot className="mr-2 h-3.5 w-3.5" />}
         {t('repositoryCard.analyze-with-ai-2')}
+      </DropdownMenuItem>
+    ) : (
+      <DropdownMenuItem onSelect={() => setMenuAISetupOpen(true)}>
+        <Bot className="mr-2 h-3.5 w-3.5" />
+        <span>{t('repositoryCard.analyze-with-ai-2')}</span>
+        <AISetupIndicatorDot className="ml-auto" />
       </DropdownMenuItem>
     ),
     ask: (
@@ -655,6 +672,17 @@ const OverflowActionRow: React.FC<OverflowActionRowProps> = ({
   return (
     <div ref={actionRowRef} data-testid={testId} className={className}>
       {inlineActionIds.map((id) => <React.Fragment key={id}>{renderInlineActionNode(id)}</React.Fragment>)}
+      {!aiConfigStatus.isConfigured && menuAISetupOpen ? (
+        <AISetupPopover
+          reason={aiConfigStatus.reason}
+          open={menuAISetupOpen}
+          onOpenChange={setMenuAISetupOpen}
+          align={menuAlign}
+          stopPropagation
+        >
+          <span className="sr-only" aria-hidden="true" />
+        </AISetupPopover>
+      ) : null}
       <DropdownMenu {...menuOpenProps}>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -791,7 +819,10 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
     isUnstarring: unstarring,
     isArchived: isArchivedFromActions,
     vectorSearchAvailable,
+    aiConfigStatus: hookAIConfigStatus,
   } = useRepositoryCardActions({ repository, allCategories });
+  const fallbackAIConfigStatus = useAIConfigStatus();
+  const aiConfigStatus = hookAIConfigStatus ?? fallbackAIConfigStatus;
   const isArchived = isArchivedFromActions ?? isArchivedRepository(repository) === true;
 
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -1338,10 +1369,11 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
     >
       {/* Header - Repository Info */}
       <div className="app-repository-card-header flex items-start gap-2.5">
-        <img
+        <Avatar
           src={repository.owner.avatar_url}
           alt={repository.owner.login}
-          className="size-7 shrink-0 rounded-sm object-cover shadow-elev-0"
+          fallbackName={repository.owner.login}
+          className="size-7 rounded-sm shadow-elev-0"
         />
         <div className="app-repository-card-identity min-w-0 flex-1">
           <h3 className="text-label-lg font-medium text-foreground truncate">
@@ -1411,6 +1443,7 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
                 isActionsMenuOpen={isActionsMenuOpen}
                 onActionsMenuOpenChange={setIsActionsMenuOpen}
                 onAnalyze={handleAIAnalyze}
+                aiConfigStatus={aiConfigStatus}
                 onAsk={onAskRepository ? () => onAskRepository(repository) : undefined}
                 onToggleReleaseSubscription={toggleReleaseSubscription}
                 onEdit={() => setEditModalOpen(true)}
@@ -1514,6 +1547,7 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
           isActionsMenuOpen={isActionsMenuOpen}
           onActionsMenuOpenChange={setIsActionsMenuOpen}
           onAnalyze={handleAIAnalyze}
+          aiConfigStatus={aiConfigStatus}
           onAsk={onAskRepository ? () => onAskRepository(repository) : undefined}
           onToggleReleaseSubscription={toggleReleaseSubscription}
           onEdit={() => setEditModalOpen(true)}
@@ -1762,7 +1796,16 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
       {/* Repository Edit Modal - Using portal to render outside card container */}
       {editModalOpen && createPortal(
         <ErrorBoundary>
-          <Suspense fallback={null}>
+          <Suspense
+            fallback={
+              <LazyOverlayFallback
+                variant="dialog"
+                title={t('common:overlayLoading.loading-editor')}
+                onClose={() => setEditModalOpen(false)}
+                onPointerDownOutside={() => handleEditModalOutsideDismiss()}
+              />
+            }
+          >
             <LazyRepositoryEditModal
               isOpen={editModalOpen}
               onClose={() => setEditModalOpen(false)}
@@ -1781,6 +1824,8 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
           <Suspense
             fallback={
               <ReadmeModalLoadingFallback
+                label={t('common:overlayLoading.loading-readme')}
+                closeLabel={t('common:overlayLoading.close')}
                 onClose={() => setReadmeModalOpen(false)}
                 onCloseAutoFocus={restoreReadmeTriggerFocus}
               />
@@ -1802,6 +1847,8 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
           <Suspense
             fallback={
               <ReleaseSheetLoadingFallback
+                label={t('common:overlayLoading.loading-releases')}
+                closeLabel={t('common:overlayLoading.close')}
                 onClose={() => setReleaseSheetOpen(false)}
                 onCloseAutoFocus={restoreReadmeTriggerFocus}
                 onPointerDownOutside={handleReleaseSheetOutsideDismiss}

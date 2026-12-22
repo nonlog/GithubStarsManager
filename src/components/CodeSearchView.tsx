@@ -13,6 +13,8 @@ import { Badge } from './ui/badge';
 import { Switch } from './ui/switch';
 import { RadioGroup, RadioGroupItem } from './ui/radio-group';
 import { Label } from './ui/label';
+import { useSearchShortcuts } from '../hooks/useSearchShortcuts';
+import { CodeSearchSkeletonList } from './ui/skeleton';
 import {
   filterStarredHits,
   isGrepRateLimitError,
@@ -295,6 +297,18 @@ export const CodeSearchView: React.FC = () => {
     setStarredOnly(false);
   }, []);
 
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useSearchShortcuts({
+    inputRef: searchInputRef,
+    onFocusSearch: () => {
+      searchInputRef.current?.focus();
+    },
+    onClearSearch: () => {
+      setQuery('');
+    },
+  });
+
   return (
     <div className="space-y-4">
       {/* 搜索框 */}
@@ -303,16 +317,16 @@ export const CodeSearchView: React.FC = () => {
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-tertiary" />
             <Input
+              ref={searchInputRef}
               type="text"
               aria-label={t('codeSearchView.code-search-keywords')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                   if (debounceRef.current) clearTimeout(debounceRef.current);
                   void runSearch(1, false);
                 }
-                if (e.key === 'Escape') setQuery('');
               }}
               placeholder={t('codeSearchView.type-to-search-code-live-min-2-chars')}
               className="w-full pl-8 pr-8"
@@ -432,10 +446,7 @@ export const CodeSearchView: React.FC = () => {
 
       {/* 状态区 */}
       {loading && !result && (
-        <div className="flex flex-col items-center justify-center gap-3 py-14">
-          <LoaderCircle className="size-6 animate-spin text-accent-text" />
-          <p className="text-label text-secondary">{t('codeSearchView.searching-code')}</p>
-        </div>
+        <CodeSearchSkeletonList label={t('codeSearchView.searching-code')} />
       )}
       {error && (
         <div className="flex flex-col items-center gap-3 rounded-lg bg-destructive-tint px-4 py-6 text-center">

@@ -15,7 +15,7 @@ const { createPluginStorage, removePluginStorage } = require('./pluginStorage');
 const { createPluginLogger, removePluginLogs, sanitizeText } = require('./pluginLogger');
 const { createCapabilityRouter } = require('./capabilityRouter');
 const { createPluginCatalog } = require('./pluginCatalog');
-const { pageUrl, readPageResource } = require('./pluginPage');
+const { PAGE_SCHEME, pageUrl, readPageResource } = require('./pluginPage');
 const { validatePageCapabilityRequest } = require('./pluginPageBridge');
 const { searchUrl, searchSearxng } = require('./webSearch');
 
@@ -142,6 +142,7 @@ function createPluginManager({
   statePath,
   runtimeFactory = createPluginRuntime,
   storageFactory = createPluginStorage,
+  loggerFactory = createPluginLogger,
   runtimeTimeoutMs,
   dataRoot,
   logsRoot,
@@ -162,10 +163,30 @@ function createPluginManager({
   let state = stateStore.load();
   const runtimes = new Map();
   const storages = new Map();
+  const loggers = new Map();
   const activations = new Map();
   const lifecycleQueues = new Map();
   let initialized = false;
   let scanCache = null;
+  let pageRootCache = new Map();
+
+  function invalidateScanCache() {
+    scanCache = null;
+    pageRootCache = new Map();
+  }
+
+  function resolvePageRoot(cacheKey, pageRoot) {
+    const cache = pageRootCache;
+    let pending = cache.get(cacheKey);
+    if (!pending) {
+      pending = fs.promises.realpath(pageRoot).catch((error) => {
+        if (cache.get(cacheKey) === pending) cache.delete(cacheKey);
+        throw error;
+      });
+      cache.set(cacheKey, pending);
+    }
+    return pending;
+  }
 
   function getPluginStorage(pluginId) {
     let storage = storages.get(pluginId);
@@ -182,6 +203,26 @@ function createPluginManager({
     storages.delete(pluginId);
     try {
       await storage.flush?.();
+    } catch {
+      // Best-effort flush during teardown so disable/uninstall/shutdown never abort cleanup.
+    }
+  }
+
+  function getPluginLogger(pluginId) {
+    let logger = loggers.get(pluginId);
+    if (!logger) {
+      logger = createMirroredPluginLogger(pluginId);
+      loggers.set(pluginId, logger);
+    }
+    return logger;
+  }
+
+  async function flushAndEvictLogger(pluginId) {
+    const logger = loggers.get(pluginId);
+    if (!logger) return;
+    loggers.delete(pluginId);
+    try {
+      await logger.flush?.();
     } catch {
       // Best-effort flush during teardown so disable/uninstall/shutdown never abort cleanup.
     }
@@ -219,6 +260,7 @@ function createPluginManager({
     runtimes.get(pluginId)?.terminate();
     runtimes.delete(pluginId);
     await flushAndEvictStorage(pluginId);
+    await flushAndEvictLogger(pluginId);
     recordError(pluginId, error);
   }
 
@@ -235,7 +277,7 @@ function createPluginManager({
    * are swallowed — the file log is the source of truth.
    */
   function createMirroredPluginLogger(pluginId) {
-    const fileLogger = createPluginLogger({ logsRoot: resolvedLogsRoot, pluginId });
+    const fileLogger = loggerFactory({ logsRoot: resolvedLogsRoot, pluginId });
     if (typeof logMirror !== 'function') return fileLogger;
     return {
       ...fileLogger,
@@ -267,7 +309,7 @@ function createPluginManager({
     try {
       const router = createCapabilityRouter({
         storage: getPluginStorage(validated.pluginId),
-        logger: createMirroredPluginLogger(validated.pluginId),
+        logger: getPluginLogger(validated.pluginId),
         catalog,
         // 仅页面请求获得系统输出操作；Worker 侧 router 不注入，见 capabilityRouter。
         hostOperations,
@@ -291,7 +333,7 @@ function createPluginManager({
       const permissions = plugin.manifest.permissions;
       const capabilityRouter = createCapabilityRouter({
         storage: getPluginStorage(pluginId),
-        logger: createMirroredPluginLogger(pluginId),
+        logger: getPluginLogger(pluginId),
         catalog,
       });
       const runtime = runtimeFactory({
@@ -307,6 +349,7 @@ function createPluginManager({
       } catch (error) {
         runtimes.delete(pluginId);
         runtime.terminate();
+        await flushAndEvictLogger(pluginId);
         throw error;
       }
     })();
@@ -410,6 +453,7 @@ function createPluginManager({
   }
 
   function scan() {
+    pageRootCache = new Map();
     scanCache = scanFresh();
     return scanCache;
   }
@@ -491,7 +535,7 @@ function createPluginManager({
           throw Object.assign(new Error('Plugin manifest changed during installation'), { code: 'PLUGIN_INSTALL_CHANGED' });
         }
         fs.renameSync(temporaryDirectory, targetDirectory);
-        scanCache = null;
+        invalidateScanCache();
         return { success: true, pluginId: inspected.manifest.id };
       } catch (error) {
         try { fs.rmSync(temporaryDirectory, { recursive: true, force: true }); } catch { /* best-effort cleanup */ }
@@ -537,15 +581,16 @@ function createPluginManager({
             runtimes.delete(pluginId);
           }
           await flushAndEvictStorage(pluginId);
+          await flushAndEvictLogger(pluginId);
           fs.renameSync(previousDirectory, backupDirectory);
-          scanCache = null;
+          invalidateScanCache();
           const installed = this.installFromDirectory(sourceDirectory);
 
           if (!installed.success) {
             // 回滚：清掉可能存在的半成品目录，把旧版本原样挪回来并恢复状态。
             try { fs.rmSync(path.join(resolvedRoot, pluginId), { recursive: true, force: true }); } catch { /* best-effort cleanup */ }
             fs.renameSync(backupDirectory, previousDirectory);
-            scanCache = null;
+            invalidateScanCache();
             state.plugins[pluginId] = { ...previousState };
             saveState();
             // 原来处于启用状态：恢复启用不只是恢复状态位，还要把 Worker 拉起来，
@@ -561,7 +606,7 @@ function createPluginManager({
             return installed;
           }
           try { fs.rmSync(backupDirectory, { recursive: true, force: true }); } catch { /* best-effort cleanup */ }
-          scanCache = null;
+          invalidateScanCache();
           const permissionsUnchanged = samePermissions(inspected.manifest.permissions, previousState.grantedPermissions);
           if (wasEnabled && permissionsUnchanged) {
             try {
@@ -598,7 +643,7 @@ function createPluginManager({
           try {
             if (fs.existsSync(backupDirectory) && !fs.existsSync(previousDirectory)) {
               fs.renameSync(backupDirectory, previousDirectory);
-              scanCache = null;
+              invalidateScanCache();
               state.plugins[pluginId] = { ...previousState };
               saveState();
               if (wasEnabled) {
@@ -673,6 +718,7 @@ function createPluginManager({
         };
         saveState();
         await flushAndEvictStorage(pluginId);
+        await flushAndEvictLogger(pluginId);
         return { success: true };
       });
     },
@@ -687,12 +733,28 @@ function createPluginManager({
       }
       return { success: true, url: pageUrl(pluginId, pageId) };
     },
-    readPageResource(urlValue) {
-      let pluginId;
-      try { pluginId = new URL(urlValue).hostname; } catch { return null; }
+    async readPageResource(urlValue) {
+      let url;
+      try { url = new URL(urlValue); } catch { return null; }
+      if (url.protocol !== `${PAGE_SCHEME}:` || url.search || url.hash) return null;
+      const pluginId = url.hostname;
       const plugin = findPlugin(pluginId);
       if (!plugin || !stateFor(pluginId).enabled || (plugin.manifest.main && !runtimes.has(pluginId))) return null;
-      return readPageResource(urlValue, path.join(resolvedRoot, plugin.directoryName), plugin.manifest);
+      const segments = url.pathname.split('/').filter(Boolean);
+      if (segments.length < 2) return null;
+      let pageId;
+      try { pageId = decodeURIComponent(segments[0]); } catch { return null; }
+      const page = plugin.manifest.contributes.pages?.find((item) => item.id === pageId);
+      if (!page) return null;
+      const pluginDirectory = path.join(resolvedRoot, plugin.directoryName);
+      const pageRoot = path.resolve(pluginDirectory, path.dirname(page.entry));
+      let realPageRoot;
+      try {
+        realPageRoot = await resolvePageRoot(`${pluginId}\0${page.id}`, pageRoot);
+      } catch {
+        return null;
+      }
+      return readPageResource(urlValue, pluginDirectory, plugin.manifest, { realPageRoot });
     },
     async requestPageCapability(request) {
       return authorizePageRequest(request);
@@ -748,7 +810,7 @@ function createPluginManager({
         fs.rmSync(pluginDirectory, { recursive: true, force: false });
         delete state.plugins[pluginId];
         saveState();
-        scanCache = null;
+        invalidateScanCache();
       } catch (error) {
         return { success: false, error: safeError(error, 'PLUGIN_UNINSTALL_FAILED') };
       }
@@ -758,6 +820,7 @@ function createPluginManager({
       if (removePluginData) {
         try {
           await flushAndEvictStorage(pluginId);
+          await flushAndEvictLogger(pluginId);
           const storageRemoved = removePluginStorage({ dataRoot: resolvedDataRoot, pluginId });
           const logsRemoved = removePluginLogs({ logsRoot: resolvedLogsRoot, pluginId });
           dataRemoved = storageRemoved && logsRemoved;
@@ -942,7 +1005,12 @@ function createPluginManager({
       runtimes.clear();
       const pendingStorages = Array.from(storages.values());
       storages.clear();
-      await Promise.allSettled(pendingStorages.map((storage) => storage.flush?.()));
+      const pendingLoggers = Array.from(loggers.values());
+      loggers.clear();
+      await Promise.allSettled([
+        ...pendingStorages.map((storage) => storage.flush?.()),
+        ...pendingLoggers.map((logger) => logger.flush?.()),
+      ]);
     },
   };
 }

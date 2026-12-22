@@ -27,6 +27,7 @@ import { NumberInput } from './ui/NumberInput';
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
 import { Alert } from './ui/alert';
 import { Button } from './ui/button';
+import { LazyOverlayFallback } from './ui/lazy-overlay-fallback';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -199,7 +200,9 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     releaseSourceSettings,
     activeAIConfig,
     language,
+    currentView,
     setCurrentView,
+    setSettingsReturnView,
     setSearchFilters,
     setSearchResults,
     customCategories,
@@ -216,7 +219,9 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     releaseSourceSettings: state.releaseSourceSettings,
     activeAIConfig: state.activeAIConfig,
     language: state.language,
+    currentView: state.currentView,
     setCurrentView: state.setCurrentView,
+    setSettingsReturnView: state.setSettingsReturnView,
     setSearchFilters: state.setSearchFilters,
     setSearchResults: state.setSearchResults,
     customCategories: state.customCategories,
@@ -624,6 +629,8 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     } catch {
       // Ignore storage restrictions and still attempt view + event navigation.
     }
+    const originView = currentView && currentView !== 'settings' ? currentView : 'repositories';
+    setSettingsReturnView?.(originView);
     setCurrentView?.('settings');
     window.dispatchEvent(new CustomEvent(NAVIGATE_SETTINGS_TAB_EVENT, { detail: { tab: targetTab } }));
   };
@@ -863,6 +870,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
 
   // 全局快捷键支持（Ctrl/Cmd+K、Ctrl/Cmd+Shift+F、/、Escape）
   useSearchShortcuts({
+    inputRef: searchInputRef,
     onFocusSearch: () => {
       searchInputRef.current?.focus();
       if (!searchQuery && searchHistory.length > 0) {
@@ -1543,7 +1551,15 @@ export const SearchBar: React.FC<SearchBarProps> = ({
 
       {batchStarOpen && (
         <ErrorBoundary>
-          <Suspense fallback={null}>
+          <Suspense
+            fallback={
+              <LazyOverlayFallback
+                variant="dialog"
+                title={t('common:overlayLoading.loading-batch-import')}
+                onClose={() => setBatchStarOpen(false)}
+              />
+            }
+          >
             <LazyBatchStarImportDialog isOpen onClose={() => setBatchStarOpen(false)} />
           </Suspense>
         </ErrorBoundary>

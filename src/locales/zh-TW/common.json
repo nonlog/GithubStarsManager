@@ -24,5 +24,27 @@
     "open-ai-settings": "開啟 AI 設定",
     "webdav-not-configured": "請先設定並啟用 WebDAV 服務。",
     "configure-webdav": "設定 WebDAV"
+  },
+  "overlayLoading": {
+    "close": "關閉",
+    "loading": "載入中…",
+    "loading-readme": "正在載入 README…",
+    "loading-releases": "正在載入發行版本…",
+    "loading-editor": "正在載入儲存庫編輯器…",
+    "loading-chat-history": "正在載入對話紀錄…",
+    "loading-batch-import": "正在載入批次標星匯入…",
+    "loading-bulk-actions": "正在載入批次操作列…",
+    "loading-bulk-categorize": "正在載入批次分類…",
+    "loading-bulk-restore": "正在載入批次還原…",
+    "loading-plugin-page": "正在載入外掛頁面…"
+  },
+  "aiSetupPopover": {
+    "title": "尚未設定 AI 服務",
+    "optional-badge": "選用",
+    "description-missing": "AI 功能為選用項目。前往設定新增 AI 服務商後，即可使用分析與摘要功能。",
+    "description-key-invalid": "已儲存的 AI API 金鑰無法解密或為空，請前往設定重新輸入後繼續。",
+    "description-incomplete": "目前的 AI 服務設定不完整，請前往設定檢查端點網址、API 金鑰與模型名稱。",
+    "not-now": "暫不設定",
+    "setup-hint": "AI 設定為選用項目，點擊了解設定"
   }
 }

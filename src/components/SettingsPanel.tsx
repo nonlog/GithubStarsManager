@@ -1,7 +1,8 @@
 import { useT } from '../i18n/useT';
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Settings,
+  ArrowLeft,
   Globe,
   Bot,
   Cloud,
@@ -56,30 +57,70 @@ import {
   type SettingsTabId,
 } from '../utils/webHashRoute';
 import { useBackendAvailability } from '../features/settings/hooks/useBackendAvailability';
-import { useVectorSearchActions } from '../features/settings/hooks/useVectorSearchActions';
-import {
-  AppearancePanel,
-  GeneralPanel,
-  AIConfigPanel,
-  WebDAVPanel,
-  BackupPanel,
-  BackendPanel,
-  CategoryPanel,
-  DataManagementPanel,
-  NetworkPanel,
-  DiagnosticLogsPanel,
-  MenuManagementPanel,
-  StarSyncPanel,
-  VectorSearchSettings,
-  McpSettingsPanel,
-  PluginSettingsPanel,
-} from './settings';
-import type { DataManagementSubSection } from './settings/DataManagementPanel';
+import { useUnindexedRepoCount } from '../features/settings/hooks/useUnindexedRepoCount';
+import { ErrorBoundary } from './ErrorBoundary';
+import { GeneralPanel } from './settings/GeneralPanel';
+import type { DataManagementSubSection } from './settings/data-management/types';
+import { useIsMobile } from '../hooks/useIsMobile';
+import { useSearchShortcuts } from '../hooks/useSearchShortcuts';
 import {
   buildSettingsSearchIndex,
   filterSettingsSearchEntries,
   type SettingsSearchEntry,
 } from './settings/settingsSearchIndex';
+
+const LazyAppearancePanel = React.lazy(() =>
+  import('./settings/AppearancePanel').then((module) => ({ default: module.AppearancePanel })),
+);
+const LazyStarSyncPanel = React.lazy(() =>
+  import('./settings/StarSyncPanel').then((module) => ({ default: module.StarSyncPanel })),
+);
+const LazyAIConfigPanel = React.lazy(() =>
+  import('./settings/AIConfigPanel').then((module) => ({ default: module.AIConfigPanel })),
+);
+const LazyVectorSearchSettings = React.lazy(() =>
+  import('./settings/VectorSearchSettings').then((module) => ({ default: module.VectorSearchSettings })),
+);
+const LazyWebDAVPanel = React.lazy(() =>
+  import('./settings/WebDAVPanel').then((module) => ({ default: module.WebDAVPanel })),
+);
+const LazyBackupPanel = React.lazy(() =>
+  import('./settings/BackupPanel').then((module) => ({ default: module.BackupPanel })),
+);
+const LazyBackendPanel = React.lazy(() =>
+  import('./settings/BackendPanel').then((module) => ({ default: module.BackendPanel })),
+);
+const LazyDataManagementPanel = React.lazy(() =>
+  import('./settings/DataManagementPanel').then((module) => ({ default: module.DataManagementPanel })),
+);
+const LazyCategoryPanel = React.lazy(() =>
+  import('./settings/CategoryPanel').then((module) => ({ default: module.CategoryPanel })),
+);
+const LazyMenuManagementPanel = React.lazy(() =>
+  import('./settings/MenuManagementPanel').then((module) => ({ default: module.MenuManagementPanel })),
+);
+const LazyDiagnosticLogsPanel = React.lazy(() =>
+  import('./settings/DiagnosticLogsPanel').then((module) => ({ default: module.DiagnosticLogsPanel })),
+);
+const LazyNetworkPanel = React.lazy(() =>
+  import('./settings/NetworkPanel').then((module) => ({ default: module.NetworkPanel })),
+);
+const LazyMcpSettingsPanel = React.lazy(() =>
+  import('./settings/McpSettingsPanel').then((module) => ({ default: module.McpSettingsPanel })),
+);
+const LazyPluginSettingsPanel = React.lazy(() =>
+  import('./settings/PluginSettingsPanel').then((module) => ({ default: module.PluginSettingsPanel })),
+);
+
+const SettingsTabLoadingFallback: React.FC<{ label: string }> = ({ label }) => (
+  <div
+    className="flex min-h-[12rem] items-center justify-center text-foreground"
+    role="status"
+    aria-live="polite"
+  >
+    <div className="animate-pulse text-label font-medium text-secondary">{label}</div>
+  </div>
+);
 
 type SettingsSectionGroupId = 'app' | 'ai-data' | 'connection';
 
@@ -113,6 +154,7 @@ interface SettingsPanelProps {
 }
 
 interface SettingsSearchInputProps {
+  inputRef?: React.RefObject<HTMLInputElement | null>;
   value: string;
   onChange: (value: string) => void;
   onSubmitFirst: () => void;
@@ -135,6 +177,7 @@ const resolveAvailableSettingsTarget = (
 };
 
 const SettingsSearchInput: React.FC<SettingsSearchInputProps> = ({
+  inputRef,
   value,
   onChange,
   onSubmitFirst,
@@ -149,16 +192,14 @@ const SettingsSearchInput: React.FC<SettingsSearchInputProps> = ({
       className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-tertiary"
     />
     <Input
+      ref={inputRef}
       type="search"
       value={value}
       onChange={(event) => onChange(event.target.value)}
       onKeyDown={(event) => {
-        if (event.key === 'Enter') {
+        if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
           event.preventDefault();
           onSubmitFirst();
-        } else if (event.key === 'Escape' && value) {
-          event.preventDefault();
-          onChange('');
         }
       }}
       placeholder={placeholder}
@@ -182,6 +223,7 @@ interface MobileSettingsNavProps {
   groups: SettingsSectionGroup[];
   activeSectionItem: ConsolidatedSectionItem;
   onSelectSection: (sectionId: ConsolidatedSettingsSectionId) => void;
+  searchInputRef?: React.RefObject<HTMLInputElement | null>;
   searchQuery: string;
   onSearchChange: (value: string) => void;
   searchResults: SettingsSearchEntry[];
@@ -197,6 +239,7 @@ const MobileSettingsNav: React.FC<MobileSettingsNavProps> = ({
   groups,
   activeSectionItem,
   onSelectSection,
+  searchInputRef,
   searchQuery,
   onSearchChange,
   searchResults,
@@ -212,6 +255,7 @@ const MobileSettingsNav: React.FC<MobileSettingsNavProps> = ({
   return (
     <div className="w-full space-y-2.5 border-b border-subtle bg-navigator/95 px-4 py-3 backdrop-blur-sm">
       <SettingsSearchInput
+        inputRef={searchInputRef}
         value={searchQuery}
         onChange={onSearchChange}
         onSubmitFirst={() => {
@@ -331,12 +375,17 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onClose,
   isModal = false,
 }) => {
-  const { setCurrentView } = useAppStore(useShallow((state) => ({
+  const { setCurrentView, settingsReturnView } = useAppStore(useShallow((state) => ({
     language: state.language,
     setCurrentView: state.setCurrentView,
+    settingsReturnView: state.settingsReturnView,
   })));
 
   const t = useT('app');
+  const isMobile = useIsMobile();
+  const desktopSearchInputRef = useRef<HTMLInputElement>(null);
+  const mobileSearchInputRef = useRef<HTMLInputElement>(null);
+  const activeSearchInputRef = isMobile ? mobileSearchInputRef : desktopSearchInputRef;
   const backendAvailable = useBackendAvailability();
   const electronMode = isElectron();
   const showNetwork = electronMode || backendAvailable;
@@ -344,7 +393,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const showPlugins = electronMode;
   const showExtensions = showMcp || showPlugins;
 
-  const { unindexedRepoCount } = useVectorSearchActions();
+  const unindexedRepoCount = useUnindexedRepoCount();
 
   const initialTarget = useMemo(() => {
     if (!isModal) {
@@ -536,11 +585,22 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     }
   }, [activeSection, resolvedActiveSection, activeSubTab, isModal]);
 
+  const returnViewTarget = !isModal && settingsReturnView && settingsReturnView !== 'settings'
+    ? settingsReturnView
+    : null;
+  const returnButtonLabel = returnViewTarget
+    ? t('settingsPanel.back-to-view', { view: t(`header.menu-${returnViewTarget}`) })
+    : null;
+  const handleReturnToCaller = useCallback(() => {
+    if (!returnViewTarget) return;
+    setCurrentView(returnViewTarget);
+  }, [returnViewTarget, setCurrentView]);
+
   const handleClose = () => {
     if (onClose) {
       onClose();
     } else {
-      setCurrentView('repositories');
+      setCurrentView(returnViewTarget ?? 'repositories');
     }
   };
 
@@ -696,6 +756,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const renderDesktopSearch = () => (
     <div className="shrink-0 px-3 pb-2 pt-1">
       <SettingsSearchInput
+        inputRef={desktopSearchInputRef}
         value={searchQuery}
         onChange={setSearchQuery}
         onSubmitFirst={() => {
@@ -850,39 +911,39 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         case 'general':
           return <GeneralPanel t={t} />;
         case 'appearance':
-          return <AppearancePanel t={t} />;
+          return <LazyAppearancePanel t={t} />;
         case 'starSync':
-          return <StarSyncPanel t={t} />;
+          return <LazyStarSyncPanel t={t} />;
         case 'ai':
-          return <AIConfigPanel t={t} />;
+          return <LazyAIConfigPanel t={t} />;
         case 'vectorSearch':
-          return <VectorSearchSettings t={t} />;
+          return <LazyVectorSearchSettings t={t} />;
         case 'webdav':
-          return <WebDAVPanel t={t} />;
+          return <LazyWebDAVPanel t={t} />;
         case 'backup':
-          return <BackupPanel t={t} />;
+          return <LazyBackupPanel t={t} />;
         case 'backend':
-          return <BackendPanel t={t} />;
+          return <LazyBackendPanel t={t} />;
         case 'data':
           return (
-            <DataManagementPanel
+            <LazyDataManagementPanel
               t={t}
               activeSubSection={dataSubSection}
               onSubSectionChange={setDataSubSection}
             />
           );
         case 'category':
-          return <CategoryPanel t={t} />;
+          return <LazyCategoryPanel t={t} />;
         case 'menu':
-          return <MenuManagementPanel t={t} />;
+          return <LazyMenuManagementPanel t={t} />;
         case 'diagnostics':
-          return <DiagnosticLogsPanel t={t} />;
+          return <LazyDiagnosticLogsPanel t={t} />;
         case 'network':
-          return <NetworkPanel t={t} />;
+          return <LazyNetworkPanel t={t} />;
         case 'mcp':
-          return <McpSettingsPanel t={t} />;
+          return <LazyMcpSettingsPanel t={t} />;
         case 'plugins':
-          return <PluginSettingsPanel t={t} />;
+          return <LazyPluginSettingsPanel t={t} />;
         default:
           return <GeneralPanel t={t} />;
       }
@@ -898,10 +959,25 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         className="motion-safe:animate-tab-fade"
       >
         {renderSubTabBar()}
-        {content}
+        <ErrorBoundary scope="view" key={activeViewKey} resetKey={activeViewKey}>
+          <Suspense fallback={<SettingsTabLoadingFallback label={t('appShell.loading')} />}>
+            {content}
+          </Suspense>
+        </ErrorBoundary>
       </div>
     );
   };
+
+  useSearchShortcuts({
+    inputRef: activeSearchInputRef,
+    enabled: isOpen,
+    onFocusSearch: () => {
+      activeSearchInputRef.current?.focus();
+    },
+    onClearSearch: () => {
+      setSearchQuery('');
+    },
+  });
 
   if (!isOpen && !isModal) return null;
 
@@ -909,6 +985,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     groups: allSectionGroups,
     activeSectionItem: resolvedActiveSectionItem,
     onSelectSection: handleSelectSection,
+    searchInputRef: mobileSearchInputRef,
     searchQuery,
     onSearchChange: setSearchQuery,
     searchResults,
@@ -1015,14 +1092,40 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         </aside>
 
         <div className="lg:hidden">
+          {returnButtonLabel && (
+            <div className="flex items-center border-b border-subtle bg-navigator/95 px-4 py-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={handleReturnToCaller}
+                className="h-7 gap-1.5 px-2 text-label-sm text-secondary hover:text-foreground"
+              >
+                <ArrowLeft className="size-3.5 shrink-0" />
+                <span>{returnButtonLabel}</span>
+              </Button>
+            </div>
+          )}
           <MobileSettingsNav {...mobileNavProps} />
         </div>
 
         <div className="min-h-[calc(100dvh-var(--app-header-offset))] min-w-0 flex-1 bg-paper">
-          <header className="hidden h-12 items-center border-b border-subtle px-5 sm:px-6 lg:flex">
+          <header className="hidden h-12 items-center justify-between gap-3 border-b border-subtle px-5 sm:px-6 lg:flex">
             <h1 className="truncate text-label-lg font-semibold text-foreground">
               {resolvedActiveSectionItem.label ?? t('settingsPanel.settings')}
             </h1>
+            {returnButtonLabel && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleReturnToCaller}
+                className="h-7 shrink-0 gap-1.5 px-2.5 text-label-sm"
+              >
+                <ArrowLeft className="size-3.5 shrink-0" />
+                <span>{returnButtonLabel}</span>
+              </Button>
+            )}
           </header>
           <div className="px-4 py-5 sm:px-6 sm:py-6">
             <div className="mx-auto max-w-3xl">

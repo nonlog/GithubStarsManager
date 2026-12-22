@@ -24,5 +24,27 @@
     "open-ai-settings": "Ouvrir les paramètres IA",
     "webdav-not-configured": "Veuillez d'abord configurer et activer le service WebDAV.",
     "configure-webdav": "Configurer WebDAV"
+  },
+  "overlayLoading": {
+    "close": "Fermer",
+    "loading": "Chargement…",
+    "loading-readme": "Chargement du README…",
+    "loading-releases": "Chargement des versions…",
+    "loading-editor": "Chargement de l’éditeur de dépôt…",
+    "loading-chat-history": "Chargement de l’historique des discussions…",
+    "loading-batch-import": "Chargement de l’importation par lot…",
+    "loading-bulk-actions": "Chargement des actions groupées…",
+    "loading-bulk-categorize": "Chargement de la catégorisation groupée…",
+    "loading-bulk-restore": "Chargement de la restauration groupée…",
+    "loading-plugin-page": "Chargement de la page du plugin…"
+  },
+  "aiSetupPopover": {
+    "title": "Fournisseur IA non configuré",
+    "optional-badge": "Optionnel",
+    "description-missing": "Les fonctions IA sont optionnelles. Ajoutez un fournisseur dans les Paramètres pour activer analyses et résumés.",
+    "description-key-invalid": "Votre clé API IA enregistrée est vide ou illisible. Saisissez-la à nouveau dans les Paramètres.",
+    "description-incomplete": "Des champs requis manquent pour votre fournisseur IA actif. Vérifiez le point de terminaison, la clé API et le modèle.",
+    "not-now": "Pas maintenant",
+    "setup-hint": "Configuration IA optionnelle — cliquer pour configurer"
   }
 }

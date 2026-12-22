@@ -1,11 +1,13 @@
 import { getIntlLocale } from '../i18n/format';
 import { useT } from "../i18n/useT";
-import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import { Star, StarOff, ExternalLink, Bot, GitFork, Sparkles, BookOpen, TriangleAlert, FileText, Calendar } from 'lucide-react';
 import { getPlatformIcon as getSharedPlatformIcon } from './platformMeta';
 import type { DiscoveryRepo } from '../types';
 import { useAppStore } from '../store/useAppStore';
 import { useDiscoveryRepoActions } from '../features/discovery/hooks/useDiscoveryRepoActions';
+import { useAIConfigStatus } from '../hooks/useAIConfigStatus';
+import { AISetupIndicatorDot, AISetupPopover } from './AISetupPopover';
 import { useTranslatedDescription } from '../hooks/useTranslatedDescription';
 import { isArchivedRepository } from '../utils/repositoryHealth';
 import { ReadmeModal } from './ReadmeModal';
@@ -16,6 +18,7 @@ import { Modal } from './Modal';
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
 import { Button } from './ui/button';
+import { Avatar } from './ui/avatar';
 
 interface SubscriptionRepoCardProps {
   repo: DiscoveryRepo;
@@ -43,7 +46,10 @@ export const SubscriptionRepoCard: React.FC<SubscriptionRepoCardProps> = React.m
     isStarring,
     isStarred,
     isArchived: isArchivedFromActions,
+    aiConfigStatus: hookAIConfigStatus,
   } = useDiscoveryRepoActions({ repo });
+  const fallbackAIConfigStatus = useAIConfigStatus();
+  const aiConfigStatus = hookAIConfigStatus ?? fallbackAIConfigStatus;
   const isArchived = isArchivedFromActions ?? isArchivedRepository(repo) === true;
 
   const [readmeModalOpen, setReadmeModalOpen] = useState(false);
@@ -55,11 +61,6 @@ export const SubscriptionRepoCard: React.FC<SubscriptionRepoCardProps> = React.m
   const [tweetModalOpen, setTweetModalOpen] = useState(false);
   // Telegram 频道："查看消息原文"弹窗
   const [telegramModalOpen, setTelegramModalOpen] = useState(false);
-  const [avatarFailed, setAvatarFailed] = useState(false);
-
-  useEffect(() => {
-    setAvatarFailed(false);
-  }, [repo.owner?.avatar_url]);
 
   const formatNumber = (num: number) => {
     if (num >= 1000000) return `${(num / 1000000).toFixed(1)}M`;
@@ -159,7 +160,6 @@ export const SubscriptionRepoCard: React.FC<SubscriptionRepoCardProps> = React.m
 
   const cardTitle = repo.full_name || `${repo.owner?.login || ''}/${repo.name || ''}`;
   const isMetadataUnhydrated = repo.metadataHydrated === false;
-  const ownerInitial = (repo.owner?.login || repo.full_name || '?').trim().charAt(0).toUpperCase() || '?';
   const showStatsRow = !isMetadataUnhydrated || Boolean(repo.language || weeklySubmittedDate || tweetDate);
 
   return (
@@ -184,22 +184,13 @@ export const SubscriptionRepoCard: React.FC<SubscriptionRepoCardProps> = React.m
           <div className="flex items-start justify-between gap-3 mb-1.5">
             <div className="flex items-center gap-2 min-w-0">
               {!desktopSafeMode && (
-                repo.owner?.avatar_url && !avatarFailed ? (
-                  <img
-                    src={repo.owner.avatar_url}
-                    alt={repo.owner.login}
-                    className="size-5 rounded-sm shrink-0"
-                    onError={() => setAvatarFailed(true)}
-                  />
-                ) : (
-                  <span
-                    aria-hidden="true"
-                    data-testid="owner-avatar-monogram"
-                    className="size-5 rounded-sm shrink-0 bg-fill-hover border border-subtle text-secondary text-caption font-semibold flex items-center justify-center select-none"
-                  >
-                    {ownerInitial}
-                  </span>
-                )
+                <Avatar
+                  src={repo.owner?.avatar_url}
+                  alt={repo.owner?.login || ''}
+                  fallbackName={repo.owner?.login || repo.full_name}
+                  fallbackTestId="owner-avatar-monogram"
+                  className="size-5 rounded-sm"
+                />
               )}
               <span className="font-semibold text-label-lg text-foreground truncate">
                 {cardTitle}
@@ -213,6 +204,24 @@ export const SubscriptionRepoCard: React.FC<SubscriptionRepoCardProps> = React.m
                 const analyzeLabel = isAnalyzed || isFailed
                   ? t('subscriptionRepoCard.re-analyze')
                   : t('subscriptionRepoCard.ai-analyze');
+                if (!aiConfigStatus.isConfigured) {
+                  return (
+                    <AISetupPopover reason={aiConfigStatus.reason} stopPropagation>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={(e) => e.stopPropagation()}
+                        disabled={!githubToken}
+                        className="app-row-action relative"
+                        aria-label={analyzeLabel}
+                        title={analyzeLabel}
+                      >
+                        <Bot className="size-3.5" />
+                        <AISetupIndicatorDot className="absolute right-1 top-1" />
+                      </Button>
+                    </AISetupPopover>
+                  );
+                }
                 return (
                   <Tooltip>
                     <TooltipTrigger asChild>
