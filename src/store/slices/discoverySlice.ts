@@ -23,6 +23,7 @@ export const createDiscoverySlice: AppStoreSlice<Pick<import('../types').AppActi
   | 'toggleDiscoveryChannel'
   | 'addExternalDiscoveryChannel'
   | 'removeExternalDiscoveryChannel'
+  | 'restoreExternalDiscoveryChannel'
   | 'setDiscoveryPlatform'
   | 'setDiscoveryLanguage'
   | 'setDiscoverySortBy'
@@ -36,7 +37,6 @@ export const createDiscoverySlice: AppStoreSlice<Pick<import('../types').AppActi
   | 'setDiscoveryHasMore'
   | 'setDiscoveryNextPage'
   | 'setDiscoveryTotalCount'
-  | 'setDiscoveryScrollPosition'
   | 'setTrendingTimeRange'
   | 'setWeeklyOnlyCollected'
   | 'setWeeklySyncStatus'
@@ -167,6 +167,22 @@ export const createDiscoverySlice: AppStoreSlice<Pick<import('../types').AppActi
           : state.selectedDiscoveryChannel,
       };
     }),
+    restoreExternalDiscoveryChannel: (channel, index) => set(state => {
+      if (!isExternalDiscoveryChannelId(channel.id) || !channel.sourceUrl) return state;
+      if (state.discoveryChannels.filter(existing => existing.sourceUrl).length >= 10) {
+        return state;
+      }
+      if (state.discoveryChannels.some(existing => existing.id === channel.id || existing.sourceUrl === channel.sourceUrl)) {
+        return state;
+      }
+      const next = [...state.discoveryChannels];
+      if (typeof index === 'number' && index >= 0 && index <= next.length) {
+        next.splice(index, 0, channel);
+      } else {
+        next.push(channel);
+      }
+      return { discoveryChannels: next };
+    }),
     setDiscoveryPlatform: (discoveryPlatform) => set({ discoveryPlatform }),
     setDiscoveryLanguage: (discoveryLanguage) => set({ discoveryLanguage }),
     setDiscoverySortBy: (discoverySortBy) => set({ discoverySortBy }),
@@ -252,9 +268,6 @@ export const createDiscoverySlice: AppStoreSlice<Pick<import('../types').AppActi
       telegramFollows: state.telegramFollows.filter(
         (follow) => follow.channel.toLowerCase() !== channel.toLowerCase(),
       ),
-    })),
-  setDiscoveryScrollPosition: (channel, position) => set((state) => ({
-      discoveryScrollPositions: { ...state.discoveryScrollPositions, [channel]: position },
     })),
     appendDiscoveryRepos: (channel, repos) => set((state) => ({
       discoveryRepos: {

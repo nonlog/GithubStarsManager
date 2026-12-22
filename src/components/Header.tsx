@@ -179,7 +179,7 @@ export const Header: React.FC = () => {
     const confirmed = await confirm(
       t('accountSwitcher.remove-account-confirm-title'),
       t('accountSwitcher.remove-account-confirm-desc', { account: displayName }),
-      { type: 'warning' },
+      { type: 'danger', confirmText: t('accountSwitcher.remove-account-confirm-action') },
     );
     if (!confirmed) return;
     try {
@@ -201,7 +201,7 @@ export const Header: React.FC = () => {
   };
 
   return (
-    <header className="linear-header titlebar-drag-region hd-drag sticky top-0 z-(--app-z-header) !h-[44px] !min-h-[44px] border-b border-subtle bg-navigator">
+    <header className="linear-header titlebar-drag-region hd-drag sticky top-0 z-(--app-z-header) h-[44px]! min-h-[44px]! border-b border-subtle bg-navigator">
       <div className="h-full w-full px-3 sm:px-4">
         <div
           className={`flex h-full items-center justify-between gap-3 ${

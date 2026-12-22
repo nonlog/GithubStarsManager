@@ -4,17 +4,18 @@ import { TriangleAlert, FolderPlus, LoaderCircle, Palette, Plug, RefreshCw, Shie
 import { useDialog } from '../../hooks/useDialog';
 import { pluginClient } from '../../plugins/pluginClient';
 import { pluginRegistry } from '../../plugins/pluginRegistry';
-import { buildPluginEnablePrompt } from '../../plugins/pluginEnablePrompt';
 import { PluginIcon } from '../../plugins/pluginIcons';
 import { PluginPageViewer } from '../PluginPageViewer';
 import { PluginIconPickerDialog } from './PluginIconPickerDialog';
 import { PluginMarketplaceDialog } from './PluginMarketplaceDialog';
 import { PluginRegistrySection } from './PluginRegistrySection';
 import { PluginUninstallDialog } from './PluginUninstallDialog';
+import { usePluginLifecycleActions } from './usePluginLifecycleActions';
 import type { InstalledPlugin } from '../../plugins/types';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
+import { PluginListSkeleton } from '../ui/skeleton';
 import { Switch } from '../ui/switch';
 import {
   SettingsCard,
@@ -34,11 +35,17 @@ export const PluginSettingsPanel: React.FC<PluginSettingsPanelProps> = ({ t }) =
     pluginRegistry.getSnapshot,
     pluginRegistry.getSnapshot,
   );
-  const { confirm, toast } = useDialog();
+  const { toast } = useDialog();
+  const {
+    busyPluginId,
+    uninstallTarget,
+    setUninstallTarget,
+    enable,
+    disable,
+    confirmUninstall,
+  } = usePluginLifecycleActions(t);
   const [loading, setLoading] = useState(true);
-  const [busyPluginId, setBusyPluginId] = useState<string | null>(null);
   const [selectedPage, setSelectedPage] = useState<{ pluginId: string; pageId: string } | null>(null);
-  const [uninstallTarget, setUninstallTarget] = useState<InstalledPlugin | null>(null);
   const [iconPickerTarget, setIconPickerTarget] = useState<InstalledPlugin | null>(null);
   const [marketplaceOpen, setMarketplaceOpen] = useState(false);
   const [marketplaceReloadSignal, setMarketplaceReloadSignal] = useState(0);
@@ -76,60 +83,6 @@ export const PluginSettingsPanel: React.FC<PluginSettingsPanelProps> = ({ t }) =
         'error',
       );
     }
-  };
-
-  const enable = async (plugin: InstalledPlugin) => {
-    const prompt = buildPluginEnablePrompt(t, plugin.manifest);
-    const approved = await confirm(prompt.title, prompt.message, { confirmText: prompt.confirmText, type: 'warning' });
-    if (!approved) return;
-
-    setBusyPluginId(plugin.manifest.id);
-    try {
-      const result = await pluginRegistry.enable(plugin.manifest.id, plugin.manifest.permissions);
-      if (!result.success) toast(result.error.message, 'error');
-      else toast(t('pluginSettingsPanel.plugin-enabled'), 'success');
-    } catch (error) {
-      toast(error instanceof Error ? error.message : t('pluginSettingsPanel.failed-to-enable-plugin'), 'error');
-    } finally {
-      setBusyPluginId(null);
-    }
-  };
-
-  const disable = async (plugin: InstalledPlugin) => {
-    setBusyPluginId(plugin.manifest.id);
-    try {
-      const result = await pluginRegistry.disable(plugin.manifest.id);
-      if (!result.success) toast(result.error.message, 'error');
-    } catch (error) {
-      toast(error instanceof Error ? error.message : t('pluginSettingsPanel.failed-to-disable-plugin'), 'error');
-    } finally {
-      setBusyPluginId(null);
-    }
-  };
-
-  const removePlugin = async (plugin: InstalledPlugin, removePluginData: boolean) => {
-    setUninstallTarget(null);
-    setBusyPluginId(plugin.manifest.id);
-    let result;
-    try {
-      result = await pluginRegistry.uninstall(plugin.manifest.id, removePluginData);
-    } catch (error) {
-      toast(error instanceof Error ? error.message : t('pluginSettingsPanel.plugin-uninstall-failed'), 'error');
-      return;
-    } finally {
-      setBusyPluginId(null);
-    }
-    if (!result.success) {
-      toast(result.error.message, 'error');
-      return;
-    }
-    if (removePluginData && result.dataRemoved === false) {
-      toast(t('pluginSettingsPanel.plugin-uninstalled-but-some-data-could-not-be-de'), 'warning');
-      return;
-    }
-    toast(removePluginData
-      ? t('pluginSettingsPanel.plugin-uninstalled-and-its-data-was-deleted')
-      : t('pluginSettingsPanel.plugin-uninstalled-its-data-was-kept'), 'success');
   };
 
   const install = async () => {
@@ -228,10 +181,7 @@ export const PluginSettingsPanel: React.FC<PluginSettingsPanelProps> = ({ t }) =
         </SettingsNotice>
 
         {loading && snapshot.plugins.length === 0 ? (
-          <SettingsCard className="flex items-center justify-center gap-2 py-12 text-label text-secondary">
-            <LoaderCircle className="size-4 animate-spin text-tertiary" />
-            <span>{t('pluginSettingsPanel.scanning-plugins')}</span>
-          </SettingsCard>
+          <PluginListSkeleton label={t('pluginSettingsPanel.scanning-plugins')} />
         ) : snapshot.plugins.length === 0 ? (
           <SettingsCard className="flex flex-col items-center justify-center gap-2 px-6 py-10 text-center">
             <Plug className="size-9 text-tertiary stroke-[1.5]" aria-hidden="true" />
@@ -325,7 +275,7 @@ export const PluginSettingsPanel: React.FC<PluginSettingsPanelProps> = ({ t }) =
                           checked={plugin.enabled}
                           disabled={busy}
                           aria-label={t('pluginSettingsPanel.enable-v1', { v1: plugin.manifest.name })}
-                          onCheckedChange={(checked) => void (checked ? enable(plugin) : disable(plugin))}
+                          onCheckedChange={(checked) => void (checked ? enable(plugin) : disable(plugin.manifest.id))}
                         />
                         <Button
                           type="button"
@@ -368,9 +318,7 @@ export const PluginSettingsPanel: React.FC<PluginSettingsPanelProps> = ({ t }) =
         target={uninstallTarget}
         t={t}
         onClose={() => setUninstallTarget(null)}
-        onUninstall={(removePluginData) => {
-          if (uninstallTarget) void removePlugin(uninstallTarget, removePluginData);
-        }}
+        onUninstall={(removePluginData) => void confirmUninstall(removePluginData)}
       />
 
       <PluginIconPickerDialog

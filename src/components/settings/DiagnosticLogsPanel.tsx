@@ -29,6 +29,7 @@ import { inferEventType, LogEventType } from '../../utils/logEventTypes';
 import { getNetworkEntries } from '../../services/fetchCapture';
 import { version as appVersion } from '../../../package.json';
 import { useAppStore } from '../../store/useAppStore';
+import { useDialog } from '../../hooks/useDialog';
 import { useDiagnosticBackendActions, DiagnosticScope } from '../../features/settings/hooks/useDiagnosticBackendActions';
 import { cn } from '../../lib/utils';
 import {
@@ -172,7 +173,7 @@ const LogDetailModal: React.FC<LogDetailModalProps> = ({ entry, t, onClose }) =>
               <span className="font-mono text-xs">{entry.module}</span>
             </Row>
             <Row label={t('diagnosticLogsPanel.message')}>
-              <span className="break-words">{entry.message}</span>
+              <span className="wrap-break-word">{entry.message}</span>
             </Row>
             <Row label={t('diagnosticLogsPanel.timestamp')}>
               <span className="font-mono text-xs">{entry.timestamp}</span>
@@ -456,12 +457,19 @@ export const DiagnosticLogsPanel: React.FC<DiagnosticLogsPanelProps> = ({ t }) =
 
 
   // Clear logs
+  const { confirm } = useDialog();
   const handleClear = useCallback(async () => {
+    const confirmed = await confirm(
+      t('diagnosticLogsPanel.clear-logs-title'),
+      t('diagnosticLogsPanel.clear-logs-desc'),
+      { type: 'danger', confirmText: t('diagnosticLogsPanel.clear-logs-confirm') },
+    );
+    if (!confirmed) return;
     if (selectedScope === 'frontend' || selectedScope === 'all') { logger.clear(); setEntries([]); }
     if ((selectedScope === 'backend' || selectedScope === 'all') && backendAvailable) {
       await clearBackend();
     }
-  }, [selectedScope, backendAvailable, clearBackend]);
+  }, [confirm, t, selectedScope, backendAvailable, clearBackend]);
 
   // Refresh
   const handleRefresh = useCallback(async () => {
@@ -875,7 +883,7 @@ export const DiagnosticLogsPanel: React.FC<DiagnosticLogsPanelProps> = ({ t }) =
                             <Badge variant="outline" className="font-mono">{entry.module}</Badge>
                             {hasHttpDetail && <ChevronRight className="ml-auto size-3.5 shrink-0 text-tertiary" />}
                           </div>
-                          <p className="mt-1 break-words text-label text-foreground">{entry.message}</p>
+                          <p className="mt-1 wrap-break-word text-label text-foreground">{entry.message}</p>
                           {hasHttpDetail && (
                             <div className="mt-1 flex items-center gap-1.5 font-mono text-mono-ui text-secondary">
                               {entryData?.method != null && <span className="font-medium text-foreground">{String(entryData.method)}</span>}

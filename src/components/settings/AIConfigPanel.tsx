@@ -4,12 +4,12 @@ import { resolvePromptTemplateLang } from '../../i18n/aiLanguage';
 import { i18n } from '../../i18n';
 import { Textarea } from '../ui/textarea';
 import { Input } from '../ui/input';
+import { FormField } from '../ui/form-field';
 import { Button } from '../ui/button';
 import { Checkbox } from '../ui/checkbox';
-import { RadioGroup, RadioGroupItem } from '../ui/radio-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react';
-import { Bot, Plus, PenLine, Trash2, Save, X, Plug, RefreshCw, MessageSquare, Eye, EyeOff, CircleAlert, Languages, Database } from 'lucide-react';
+import { Bot, Trash2, Save, X, Plug, RefreshCw, MessageSquare, Eye, EyeOff, CircleAlert, Languages, Database } from 'lucide-react';
 import {
   AIConfig,
   AIApiType,
@@ -26,11 +26,11 @@ import { useAICacheManagement } from '../../features/settings/hooks/useAICacheMa
 import { buildFinalApiUrl } from '../../utils/apiUrlBuilder';
 import { SliderInput } from '../ui/SliderInput';
 import { useDialog } from '../../hooks/useDialog';
+import { useFormValidation } from '../../hooks/useFormValidation';
 import { isToolCallCapableApiType } from '../../constants/aiCapabilities';
 import { Modal } from '../Modal';
 import type { RepositoryChatTaskDepth } from '../../types/repositoryChat';
 
-import { cn } from '../../lib/utils';
 import {
   SettingsCard,
   SettingsDivider,
@@ -39,6 +39,7 @@ import {
   SettingsRow,
   SettingsSection,
 } from './SettingsPrimitives';
+import { SettingsConfigList, useModalOpenerFocus } from './SettingsConfigList';
 
 interface AIConfigPanelProps {
   t: TranslateFn;
@@ -57,6 +58,10 @@ type AIFormState = {
   mimoPlan: MiMoPlan;
   supportsToolCalls: boolean;
 };
+
+type AIValidationField = 'name' | 'baseUrl' | 'apiKey' | 'model';
+const AI_SAVE_FIELD_ORDER: readonly AIValidationField[] = ['name', 'baseUrl', 'apiKey', 'model'];
+const AI_TEST_FIELD_ORDER: readonly AIValidationField[] = ['baseUrl', 'apiKey', 'model'];
 
 /** 能力判定唯一来源为 aiService，避免 UI 勾选项与运行时判定漂移。 */
 const isToolCallCapable = (apiType: AIApiType): boolean => isToolCallCapableApiType(apiType);
@@ -213,14 +218,6 @@ export const AIConfigPanel: React.FC<AIConfigPanelProps> = ({ t }) => {
 
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  // 弹窗没有 DialogTrigger，Radix 会把焦点丢到 body；关闭时还给打开它的按钮。
-  const openerRef = useRef<HTMLElement | null>(null);
-  const showFormRef = useRef(showForm);
-  const resetOnCloseAutoFocusRef = useRef(false);
-
-  useEffect(() => {
-    showFormRef.current = showForm;
-  }, [showForm]);
   const [showCustomPrompt, setShowCustomPrompt] = useState(false);
   const [showDefaultPrompt, setShowDefaultPrompt] = useState(false);
   const [notification, setNotification] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
@@ -244,6 +241,8 @@ export const AIConfigPanel: React.FC<AIConfigPanelProps> = ({ t }) => {
 
   const [form, setForm] = useState<AIFormState>(createDefaultFormState);
   const [initialForm, setInitialForm] = useState<AIFormState>(createDefaultFormState);
+  const validation = useFormValidation<AIValidationField>();
+  const { clearError: clearFieldError } = validation;
 
   // Auto-fill baseUrl when API type changes
   const prevApiTypeRef = useRef<AIApiType>('openai');
@@ -254,6 +253,7 @@ export const AIConfigPanel: React.FC<AIConfigPanelProps> = ({ t }) => {
       if (nextDefault) {
         if (form.baseUrl === '' || form.baseUrl === prevDefault) {
           setForm(prev => ({ ...prev, baseUrl: nextDefault }));
+          clearFieldError('baseUrl');
         }
       } else if (form.baseUrl === prevDefault) {
         // Clear baseUrl when switching to a type with no default (e.g., openai-compatible)
@@ -261,7 +261,7 @@ export const AIConfigPanel: React.FC<AIConfigPanelProps> = ({ t }) => {
       }
       prevApiTypeRef.current = form.apiType;
     }
-  }, [form.apiType, form.baseUrl]);
+  }, [clearFieldError, form.apiType, form.baseUrl]);
 
   // Auto-fill baseUrl when MiMo plan changes
   const prevMimoPlanRef = useRef<MiMoPlan>('api');
@@ -270,15 +270,17 @@ export const AIConfigPanel: React.FC<AIConfigPanelProps> = ({ t }) => {
       const prevEndpoint = MIMO_PLAN_ENDPOINTS[prevMimoPlanRef.current];
       if (form.baseUrl === '' || form.baseUrl === prevEndpoint) {
         setForm(prev => ({ ...prev, baseUrl: MIMO_PLAN_ENDPOINTS[form.mimoPlan] }));
+        clearFieldError('baseUrl');
       }
       prevMimoPlanRef.current = form.mimoPlan;
     }
-  }, [form.apiType, form.baseUrl, form.mimoPlan]);
+  }, [clearFieldError, form.apiType, form.baseUrl, form.mimoPlan]);
 
   const resetForm = () => {
     const defaults = createDefaultFormState();
     setForm(defaults);
     setInitialForm(defaults);
+    validation.clearAllErrors();
     setShowForm(false);
     setEditingId(null);
     setShowCustomPrompt(false);
@@ -287,9 +289,17 @@ export const AIConfigPanel: React.FC<AIConfigPanelProps> = ({ t }) => {
     prevMimoPlanRef.current = 'api';
   };
 
+  const { recordOpener, markClosing, handleCloseAutoFocus } = useModalOpenerFocus(showForm, resetForm);
+
   const handleSave = () => {
-    if (!form.name || !form.baseUrl || !form.apiKey || !form.model) {
-      toast(t('aIConfigPanel.please-fill-in-all-required-fields'), 'error');
+    const fieldErrors: Partial<Record<AIValidationField, string>> = {};
+    if (!form.name.trim()) fieldErrors.name = t('aIConfigPanel.enter-configuration-name');
+    if (!form.baseUrl.trim()) fieldErrors.baseUrl = t('aIConfigPanel.enter-api-endpoint');
+    if (!form.apiKey.trim()) fieldErrors.apiKey = t('aIConfigPanel.enter-api-key-required');
+    if (!form.model.trim()) fieldErrors.model = t('aIConfigPanel.enter-model-name');
+
+    if (Object.keys(fieldErrors).length > 0) {
+      validation.setFieldErrors(fieldErrors, { fieldOrder: AI_SAVE_FIELD_ORDER });
       return;
     }
 
@@ -330,47 +340,28 @@ export const AIConfigPanel: React.FC<AIConfigPanelProps> = ({ t }) => {
       };
       addAIConfig(config);
       if (!activeAIConfig) setActiveAIConfig(config.id);
-      resetOnCloseAutoFocusRef.current = false;
-      showFormRef.current = false;
+      markClosing(false);
       resetForm();
       return;
     }
 
-    resetOnCloseAutoFocusRef.current = false;
-    showFormRef.current = false;
+    markClosing(false);
     resetForm();
   };
 
   const handleClose = () => {
-    resetOnCloseAutoFocusRef.current = true;
-    showFormRef.current = false;
+    markClosing(true);
     setShowForm(false);
   };
 
-  const handleCloseAutoFocus = (event: Event) => {
-    if (showFormRef.current) {
-      return;
-    }
-
-    // 打开按钮已不在文档中时保留 Radix 默认行为，再清空表单。
-    const opener = openerRef.current;
-    openerRef.current = null;
-    const shouldReset = resetOnCloseAutoFocusRef.current;
-    resetOnCloseAutoFocusRef.current = false;
-
-    if (opener?.isConnected) {
-      event.preventDefault();
-      opener.focus();
-    }
-    if (shouldReset) {
-      resetForm();
-    }
+  const handleAdd = (opener: HTMLElement) => {
+    recordOpener(opener);
+    resetForm();
+    setShowForm(true);
   };
 
   const handleEdit = (config: AIConfig, opener: HTMLElement) => {
-    openerRef.current = opener;
-    resetOnCloseAutoFocusRef.current = false;
-    showFormRef.current = true;
+    recordOpener(opener);
     // Sync ref to prevent auto-fill effect from overwriting loaded config
     prevApiTypeRef.current = config.apiType || 'openai';
     prevMimoPlanRef.current = config.mimoPlan || 'api';
@@ -389,6 +380,7 @@ export const AIConfigPanel: React.FC<AIConfigPanelProps> = ({ t }) => {
     };
     setForm(loadedForm);
     setInitialForm(loadedForm);
+    validation.clearAllErrors();
     setEditingId(config.id);
     setShowForm(true);
     setShowCustomPrompt(config.useCustomPrompt || false);
@@ -414,8 +406,13 @@ export const AIConfigPanel: React.FC<AIConfigPanelProps> = ({ t }) => {
   const handleTest = (config: AIConfig) => testConfig(config);
 
   const handleTestForm = async () => {
-    if (!form.baseUrl || !form.apiKey || !form.model) {
-      toast(t('aIConfigPanel.please-fill-in-api-endpoint-api-key-and-model-na'), 'error');
+    const fieldErrors: Partial<Record<AIValidationField, string>> = {};
+    if (!form.baseUrl.trim()) fieldErrors.baseUrl = t('aIConfigPanel.enter-api-endpoint');
+    if (!form.apiKey.trim()) fieldErrors.apiKey = t('aIConfigPanel.enter-api-key-required');
+    if (!form.model.trim()) fieldErrors.model = t('aIConfigPanel.enter-model-name');
+
+    if (Object.keys(fieldErrors).length > 0) {
+      validation.setFieldErrors(fieldErrors, { fieldOrder: AI_TEST_FIELD_ORDER });
       return;
     }
     await testDraft({
@@ -593,23 +590,32 @@ Repository information:
         )}
       >
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div>
-            <label htmlFor="ai-config-name" className="mb-1.5 block text-label font-medium text-foreground">
-              {t('aIConfigPanel.configuration-name')} *
-            </label>
-            <Input
-              id="ai-config-name"
-              type="text"
-              value={form.name}
-              onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-              placeholder={t('aIConfigPanel.e-g-openai-gpt-4')}
-            />
-          </div>
+          <FormField
+            id="ai-config-name"
+            label={t('aIConfigPanel.configuration-name')}
+            required
+            error={validation.errors.name}
+          >
+            {(fieldProps) => (
+              <Input
+                {...fieldProps}
+                ref={validation.registerField('name')}
+                type="text"
+                value={form.name}
+                onChange={(e) => {
+                  validation.clearError('name');
+                  setForm((prev) => ({ ...prev, name: e.target.value }));
+                }}
+                placeholder={t('aIConfigPanel.e-g-openai-gpt-4')}
+              />
+            )}
+          </FormField>
 
-          <div>
-            <label id="ai-api-type-label" className="mb-1.5 block text-label font-medium text-foreground">
-              {t('aIConfigPanel.api-format')} *
-            </label>
+          <FormField
+            labelId="ai-api-type-label"
+            label={t('aIConfigPanel.api-format')}
+            required
+          >
             <Select value={form.apiType} onValueChange={(value) => setForm((prev) => ({ ...prev, apiType: value as AIApiType }))}>
               <SelectTrigger aria-labelledby="ai-api-type-label" className="w-full"><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -622,13 +628,19 @@ Repository information:
                 <SelectItem value="openai-compatible">OpenAI Compatible (Custom Endpoint)</SelectItem>
               </SelectContent>
             </Select>
-          </div>
+          </FormField>
 
           {form.apiType === 'mimo' && (
-            <div>
-              <label id="ai-mimo-plan-label" className="mb-1.5 block text-label font-medium text-foreground">
-                {t('aIConfigPanel.mimo-channel')} *
-              </label>
+            <FormField
+              labelId="ai-mimo-plan-label"
+              label={t('aIConfigPanel.mimo-channel')}
+              required
+              hint={
+                form.mimoPlan === 'api'
+                  ? t('aIConfigPanel.api-key-starts-with-sk-endpoint-api-xiaomimimo-c')
+                  : t('aIConfigPanel.api-key-starts-with-tp-endpoint-token-plan-cn-xi')
+              }
+            >
               <Select value={form.mimoPlan} onValueChange={(value) => setForm((prev) => ({ ...prev, mimoPlan: value as MiMoPlan }))}>
                 <SelectTrigger aria-labelledby="ai-mimo-plan-label" className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -636,28 +648,31 @@ Repository information:
                   <SelectItem value="token-plan">{t('aIConfigPanel.token-plan-subscription')}</SelectItem>
                 </SelectContent>
               </Select>
-              <p className="mt-1.5 text-label-sm text-secondary">
-                {form.mimoPlan === 'api'
-                  ? t('aIConfigPanel.api-key-starts-with-sk-endpoint-api-xiaomimimo-c')
-                  : t('aIConfigPanel.api-key-starts-with-tp-endpoint-token-plan-cn-xi')}
-              </p>
-            </div>
+            </FormField>
           )}
 
           <div>
-            <label htmlFor="ai-base-url" className="mb-1.5 block text-label font-medium text-foreground">
-              {t('aIConfigPanel.api-endpoint')} *
-            </label>
-            <Input
+            <FormField
               id="ai-base-url"
-              type="url"
-              value={form.baseUrl}
-              onChange={(e) => setForm((prev) => ({ ...prev, baseUrl: e.target.value }))}
-              placeholder={getEndpointPlaceholder(form.apiType, form.mimoPlan)}
-            />
-            <p className="mt-1.5 text-label-sm text-secondary">
-              {getEndpointHelpText(form.apiType, t)}
-            </p>
+              label={t('aIConfigPanel.api-endpoint')}
+              required
+              hint={getEndpointHelpText(form.apiType, t)}
+              error={validation.errors.baseUrl}
+            >
+              {(fieldProps) => (
+                <Input
+                  {...fieldProps}
+                  ref={validation.registerField('baseUrl')}
+                  type="url"
+                  value={form.baseUrl}
+                  onChange={(e) => {
+                    validation.clearError('baseUrl');
+                    setForm((prev) => ({ ...prev, baseUrl: e.target.value }));
+                  }}
+                  placeholder={getEndpointPlaceholder(form.apiType, form.mimoPlan)}
+                />
+              )}
+            </FormField>
             {form.baseUrl && (
               <p className="mt-1 text-label-sm text-tertiary">
                 {t('aIConfigPanel.final-request-url')}
@@ -668,31 +683,47 @@ Repository information:
             )}
           </div>
 
-          <div>
-            <label htmlFor="ai-api-key" className="mb-1.5 block text-label font-medium text-foreground">
-              {t('aIConfigPanel.api-key')} *
-            </label>
-            <Input
-              id="ai-api-key"
-              type="password"
-              value={form.apiKey}
-              onChange={(e) => setForm((prev) => ({ ...prev, apiKey: e.target.value }))}
-              placeholder={t('aIConfigPanel.enter-api-key')}
-            />
-          </div>
+          <FormField
+            id="ai-api-key"
+            label={t('aIConfigPanel.api-key')}
+            required
+            error={validation.errors.apiKey}
+          >
+            {(fieldProps) => (
+              <Input
+                {...fieldProps}
+                ref={validation.registerField('apiKey')}
+                type="password"
+                value={form.apiKey}
+                onChange={(e) => {
+                  validation.clearError('apiKey');
+                  setForm((prev) => ({ ...prev, apiKey: e.target.value }));
+                }}
+                placeholder={t('aIConfigPanel.enter-api-key')}
+              />
+            )}
+          </FormField>
 
-          <div>
-            <label htmlFor="ai-model-name" className="mb-1.5 block text-label font-medium text-foreground">
-              {t('aIConfigPanel.model-name')} *
-            </label>
-            <Input
-              id="ai-model-name"
-              type="text"
-              value={form.model}
-              onChange={(e) => setForm((prev) => ({ ...prev, model: e.target.value }))}
-              placeholder="gpt-4"
-            />
-          </div>
+          <FormField
+            id="ai-model-name"
+            label={t('aIConfigPanel.model-name')}
+            required
+            error={validation.errors.model}
+          >
+            {(fieldProps) => (
+              <Input
+                {...fieldProps}
+                ref={validation.registerField('model')}
+                type="text"
+                value={form.model}
+                onChange={(e) => {
+                  validation.clearError('model');
+                  setForm((prev) => ({ ...prev, model: e.target.value }));
+                }}
+                placeholder="gpt-4"
+              />
+            )}
+          </FormField>
 
           <div>
             <label id="ai-concurrency-label" className="mb-1.5 block text-label font-medium text-foreground">
@@ -843,152 +874,73 @@ Repository information:
         </div>
       </Modal>
 
-      <SettingsSection
+      <SettingsConfigList
         title={t('aIConfigPanel.active-ai-configuration')}
         titleId="active-ai-config-heading"
-        actions={(
-          <div className="flex items-center gap-2">
-            {showForm && (
-              <Button type="button" variant="outline" size="sm" onClick={resetForm}>
-                <X className="size-3.5" />
-                <span>{t('aIConfigPanel.cancel')}</span>
-              </Button>
+        items={aiConfigs}
+        activeId={activeAIConfig}
+        onSelect={setActiveAIConfig}
+        radioIdPrefix="active-ai"
+        getItemAriaLabel={(config) => config.name || t('aIConfigPanel.ai-configuration')}
+        renderItemContent={(config) => (
+          <>
+            <h4 className="flex flex-wrap items-center gap-2 text-label font-medium text-foreground">
+              <span className="truncate">{config.name}</span>
+              {config.useCustomPrompt && (
+                <span className="inline-flex items-center gap-1 rounded-xs bg-fill-hover px-1.5 py-0.5 text-caption text-secondary">
+                  <MessageSquare className="size-3" />
+                  {t('aIConfigPanel.custom-prompt')}
+                </span>
+              )}
+            </h4>
+            <p className="mt-px truncate text-label-sm text-secondary">
+              {(config.apiType || 'openai').toUpperCase()} • {config.baseUrl} • {config.model} • {t('aIConfigPanel.concurrency')}: {config.concurrency || 1}
+              {config.reasoningEffort ? ` • reasoning: ${config.reasoningEffort}` : ''}
+            </p>
+            {(config.apiKeyStatus === 'decrypt_failed' || config.apiKeyStatus === 'empty') && (
+              <p className="mt-1 text-label-sm text-warning">
+                {t('aIConfigPanel.the-stored-api-key-could-not-be-decrypted-or-is')}
+              </p>
             )}
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              onClick={(event) => {
-                openerRef.current = event.currentTarget;
-                resetOnCloseAutoFocusRef.current = false;
-                showFormRef.current = true;
-                resetForm();
-                setShowForm(true);
-              }}
-            >
-              <Plus className="size-3.5" />
-              <span>{t('aIConfigPanel.add-ai-config')}</span>
-            </Button>
-          </div>
+          </>
         )}
-      >
-        {aiConfigs.length === 0 ? (
-          <SettingsCard className="flex flex-col items-center justify-center gap-2 px-6 py-10 text-center">
-            <Bot className="size-10 text-tertiary stroke-[1.5]" aria-hidden="true" />
-            <p className="text-label font-medium text-foreground">
-              {t('aIConfigPanel.no-ai-services-configured-yet')}
-            </p>
-            <p className="max-w-sm text-label-sm text-secondary">
-              {t('aIConfigPanel.click-the-button-above-to-add-ai-configuration')}
-            </p>
-          </SettingsCard>
-        ) : (
-          <SettingsCard>
-            <RadioGroup
-              aria-labelledby="active-ai-config-heading"
-              value={activeAIConfig || ''}
-              onValueChange={setActiveAIConfig}
-              className="gap-0"
-            >
-              {aiConfigs.map((config, index) => {
-                const isSelected = config.id === activeAIConfig;
-                return (
-                  <React.Fragment key={config.id}>
-                    {index > 0 && <SettingsDivider />}
-                    <div
-                      className={cn(
-                        'flex min-h-14 items-center justify-between gap-4 px-3.5 py-2.5 transition-[background-color] duration-micro ease-out-subtle hover:bg-fill-hover hover:duration-instant',
-                        isSelected && 'bg-fill-selected/50',
-                      )}
-                    >
-                      <div className="flex min-w-0 flex-1 items-center gap-3">
-                        <RadioGroupItem
-                          value={config.id}
-                          id={`active-ai-${config.id}`}
-                          aria-label={config.name || t('aIConfigPanel.ai-configuration')}
-                        />
-                        <div className="min-w-0 flex-1">
-                          <h4 className="flex flex-wrap items-center gap-2 text-label font-medium text-foreground">
-                            <span className="truncate">{config.name}</span>
-                            {config.useCustomPrompt && (
-                              <span className="inline-flex items-center gap-1 rounded-xs bg-fill-hover px-1.5 py-0.5 text-caption text-secondary">
-                                <MessageSquare className="size-3" />
-                                {t('aIConfigPanel.custom-prompt')}
-                              </span>
-                            )}
-                          </h4>
-                          <p className="mt-px truncate text-label-sm text-secondary">
-                            {(config.apiType || 'openai').toUpperCase()} • {config.baseUrl} • {config.model} • {t('aIConfigPanel.concurrency')}: {config.concurrency || 1}
-                            {config.reasoningEffort ? ` • reasoning: ${config.reasoningEffort}` : ''}
-                          </p>
-                          {(config.apiKeyStatus === 'decrypt_failed' || config.apiKeyStatus === 'empty') && (
-                            <p className="mt-1 text-label-sm text-warning">
-                              {t('aIConfigPanel.the-stored-api-key-could-not-be-decrypted-or-is')}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-1">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => handleTest(config)}
-                          disabled={testingId === config.id}
-                          title={t('aIConfigPanel.test-connection')}
-                          aria-label={t('aIConfigPanel.test-connection')}
-                        >
-                          {testingId === config.id ? (
-                            <RefreshCw className="size-4 animate-spin text-secondary" />
-                          ) : (
-                            <Plug className="size-4 text-secondary" />
-                          )}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          onClick={(event) => handleEdit(config, event.currentTarget)}
-                          title={t('aIConfigPanel.edit')}
-                          aria-label={t('aIConfigPanel.edit')}
-                        >
-                          <PenLine className="size-4 text-secondary" />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          onClick={async () => {
-                            const confirmed = await confirm(
-                              t('aIConfigPanel.delete-ai-configuration'),
-                              t('aIConfigPanel.this-action-cannot-be-undone'),
-                              { type: 'danger', confirmText: t('aIConfigPanel.delete') },
-                            );
-                            if (confirmed) {
-                              if (config.id) {
-                                if (repositoryChatSettings.chatConfigId === config.id) setRepositoryChatSettings({ chatConfigId: null });
-                                deleteAIConfig(config.id);
-                              } else {
-                                toast(t('aIConfigPanel.delete-failed-invalid-config-id'), 'error');
-                              }
-                            }
-                          }}
-                          title={t('aIConfigPanel.delete')}
-                          aria-label={t('aIConfigPanel.delete')}
-                          className="text-destructive hover:bg-destructive-tint hover:text-destructive"
-                        >
-                          <Trash2 className="size-4" />
-                        </Button>
-                      </div>
-                    </div>
-                  </React.Fragment>
-                );
-              })}
-            </RadioGroup>
-          </SettingsCard>
-        )}
-      </SettingsSection>
+        testingId={testingId}
+        showCancel={showForm}
+        labels={{
+          add: t('aIConfigPanel.add-ai-config'),
+          cancel: t('aIConfigPanel.cancel'),
+          test: t('aIConfigPanel.test-connection'),
+          edit: t('aIConfigPanel.edit'),
+          delete: t('aIConfigPanel.delete'),
+        }}
+        emptyState={{
+          icon: <Bot className="size-10 text-tertiary stroke-[1.5]" aria-hidden="true" />,
+          title: t('aIConfigPanel.no-ai-services-configured-yet'),
+          description: t('aIConfigPanel.click-the-button-above-to-add-ai-configuration'),
+        }}
+        onAdd={handleAdd}
+        onCancel={() => {
+          markClosing(false);
+          resetForm();
+        }}
+        onTest={handleTest}
+        onEdit={handleEdit}
+        onDelete={async (config) => {
+          const confirmed = await confirm(
+            t('aIConfigPanel.delete-ai-configuration'),
+            t('aIConfigPanel.this-action-cannot-be-undone'),
+            { type: 'danger', confirmText: t('aIConfigPanel.delete') },
+          );
+          if (confirmed) {
+            if (config.id) {
+              if (repositoryChatSettings.chatConfigId === config.id) setRepositoryChatSettings({ chatConfigId: null });
+              deleteAIConfig(config.id);
+            } else {
+              toast(t('aIConfigPanel.delete-failed-invalid-config-id'), 'error');
+            }
+          }
+        }}
+      />
 
       <SettingsSection
         title={t('aIConfigPanel.repository-chat')}
@@ -1308,7 +1260,7 @@ Repository information:
                       const confirmed = await confirm(
                         block.confirmTitle,
                         block.confirmDesc,
-                        { type: 'warning', confirmText: t('aIConfigPanel.clear-cache') },
+                        { type: 'danger', confirmText: t('aIConfigPanel.clear-cache') },
                       );
                       if (!confirmed) return;
                       try {

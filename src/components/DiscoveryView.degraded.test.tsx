@@ -56,7 +56,8 @@ vi.mock('./TelegramSettingsModal', () => ({
 }));
 
 vi.mock('../hooks/useDialog', () => ({
-  useDialog: () => ({ toast: vi.fn(), confirm: vi.fn() }),
+  useDialog: () => ({ toast: vi.fn(), toastUndo: vi.fn(), confirm: vi.fn() }),
+  useOptionalDialog: () => ({ toast: vi.fn(), toastUndo: vi.fn(), confirm: vi.fn() }),
 }));
 
 const makeUnhydratedTrendingRepo = (owner: string, name: string, rank: number): DiscoveryRepo => ({
@@ -108,7 +109,6 @@ describe('DiscoveryView degraded Trending state', () => {
       },
       selectedDiscoveryChannel: 'trending' as DiscoveryChannelId,
       setSelectedDiscoveryChannel: vi.fn(),
-      setDiscoveryScrollPosition: vi.fn(),
       analysisProgress: { current: 0, total: 0 },
       discoveryPlatform: 'All',
       setDiscoveryPlatform: vi.fn(),

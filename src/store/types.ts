@@ -8,7 +8,6 @@ import type {
   ThemeMode,
   Repository,
   Release,
-  ForkRepo,
   AIConfig,
   WebDAVConfig,
   EmbeddingConfig,
@@ -24,6 +23,7 @@ import type {
   AssetFilter,
   UpdateNotification,
   AnalysisProgress,
+  DiscoveryChannel,
   DiscoveryChannelId,
   DiscoveryHydrationState,
   DiscoveryRepo,
@@ -68,7 +68,6 @@ export interface AppActions {
   setSyncingStars: (syncing: boolean) => void;
   setLastSync: (timestamp: string) => void;
   setSyncMode: (mode: SyncMode) => void;
-  setSyncModeConfigured: (configured: boolean) => void;
   pushCategoriesToLists: (api: GitHubListsApiService, categoryIds?: string[]) => Promise<void>;
   resetListsPush: () => void;
   setListsPushError: (error: string | null) => void;
@@ -152,7 +151,6 @@ export interface AppActions {
   ) => void;
 
   // Fork actions
-  setForks: (forks: ForkRepo[], options?: { allowEmpty?: boolean }) => void;
   markForkAsRead: (forkId: number) => void;
 
   // Category actions
@@ -184,7 +182,6 @@ export interface AppActions {
   setLanguage: (language: AppLanguage) => void;
   setTranslationEngine: (engine: TranslationEngine) => void;
   setAutoTranslateRepoDescription: (enabled: boolean) => void;
-  setSidebarCollapsed: (collapsed: boolean) => void;
   setReadmeModalOpen: (open: boolean) => void;
   setHeaderMenuConfig: (config: HeaderMenuItem[]) => void;
 
@@ -243,6 +240,7 @@ export interface AppActions {
   toggleDiscoveryChannel: (channelId: DiscoveryChannelId) => void;
   addExternalDiscoveryChannel: (name: string, sourceUrl: string, kind?: ExternalFeedKind) => DiscoveryChannelId | null;
   removeExternalDiscoveryChannel: (channelId: DiscoveryChannelId) => void;
+  restoreExternalDiscoveryChannel: (channel: DiscoveryChannel, index?: number) => void;
   setDiscoveryPlatform: (platform: DiscoveryPlatform) => void;
   setDiscoveryLanguage: (language: ProgrammingLanguage) => void;
   setDiscoverySortBy: (sortBy: SortBy) => void;
@@ -256,7 +254,6 @@ export interface AppActions {
   setDiscoveryHasMore: (channel: DiscoveryChannelId, hasMore: boolean) => void;
   setDiscoveryNextPage: (channel: DiscoveryChannelId, page: number) => void;
   setDiscoveryTotalCount: (channel: DiscoveryChannelId, count: number) => void;
-  setDiscoveryScrollPosition: (channel: DiscoveryChannelId, position: number) => void;
   setTrendingTimeRange: (range: TrendingTimeRange) => void;
   setWeeklyOnlyCollected: (only: boolean) => void;
   setWeeklySyncStatus: (status: WeeklySyncStatus | null) => void;

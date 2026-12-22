@@ -6,6 +6,7 @@ import { useT } from '../i18n/useT';
 import { Input } from './ui/input';
 import { Button } from './ui/button';
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from './ui/popover';
+import { TimelineCardSkeletonList } from './ui/skeleton';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -225,7 +226,7 @@ export const GistView: React.FC = () => {
       <aside
         data-context-sidebar="gists"
         aria-label={t('gistView.context-sidebar')}
-        className="context-sidebar w-full lg:w-(--app-sidebar-width) lg:flex-shrink-0 lg:self-start lg:overflow-visible! lg:max-h-none!"
+        className="context-sidebar w-full lg:w-(--app-sidebar-width) lg:shrink-0 lg:self-start lg:overflow-visible! lg:max-h-none!"
       >
         <div className="context-sidebar-head">
           <div>
@@ -595,6 +596,10 @@ export const GistView: React.FC = () => {
               })}
             </div>
           </div>
+        ) : isRefreshing || isSearching ? (
+          <TimelineCardSkeletonList
+            label={isSearching ? t('app:codeSearchView.searching') : t('app:backendPanel.syncing')}
+          />
         ) : (
           <div className="ui-empty-state app-empty-state border-0">
             <FileCode2 className="size-10 stroke-[1.5] text-tertiary" aria-hidden="true" />

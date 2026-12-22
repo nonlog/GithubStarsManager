@@ -474,7 +474,10 @@
     "search-results": "検索結果",
     "no-search-results": "一致する設定が見つかりません",
     "select-section": "設定セクションを選択",
-    "back-to-view": "{{view}}に戻る"
+    "back-to-view": "{{view}}に戻る",
+    "save-and-leave": "保存して移動",
+    "unsaved-changes-in": "{{tab}}に未保存の変更があります",
+    "unsaved-changes-switch-message": "このタブには未保存の編集があります。{{target}}に切り替える前に保存または破棄してください。"
   },
   "similarViewBanner": {
     "viewing-similar-repositories-of": "見る",
@@ -513,12 +516,6 @@
     "sorted-by-default-rules": "デフォルトルールによる並べ替え"
   },
   "syncModeChoiceModal": {
-    "choose-sync-scope": "同期範囲を選択",
-    "what-should-be-synced-you-can-change-this-anytim": "最初に GitHub からインポートする内容を選んでください。設定からいつでも変更できます。",
-    "starred-repos-only": "スター済みリポジトリのみ",
-    "sync-all-your-starred-repositories-default-same": "GitHub でスターしたすべてのリポジトリをインポートします。",
-    "starred-repos-lists": "スター済みリポジトリと GitHub Lists",
-    "also-fetch-your-lists-and-categorize-by-tags-unl": "スター済みリポジトリと GitHub Lists をインポートし、カテゴリとタグとして整理します。",
     "close": "閉じる"
   },
   "updateChecker": {
@@ -546,7 +543,8 @@
   "useDialog": {
     "close": "閉鎖",
     "confirm": "確認する",
-    "cancel": "キャンセル"
+    "cancel": "キャンセル",
+    "undo": "元に戻す"
   },
   "modal": {
     "unsaved-changes-title": "未保存の変更を破棄しますか？",
@@ -702,7 +700,11 @@
     "clear-discovery-analysis-cache-title": "ディスカバリー AI 分析キャッシュをクリア",
     "clear-discovery-analysis-cache-desc": "キャッシュ済みのすべてのディスカバリーページのリポジトリ AI 分析結果をクリアしますか？",
     "discovery-analysis-cache-cleared": "ディスカバリー AI 分析キャッシュをクリアしました",
-    "clear-cache-failed": "キャッシュのクリアに失敗しました。もう一度お試しください"
+    "clear-cache-failed": "キャッシュのクリアに失敗しました。もう一度お試しください",
+    "enter-configuration-name": "設定名を入力してください",
+    "enter-api-endpoint": "API エンドポイントを入力してください",
+    "enter-api-key-required": "API キーを入力してください",
+    "enter-model-name": "モデル名を入力してください"
   },
   "backendPanel": {
     "auto": "知的",
@@ -1066,7 +1068,10 @@
     "event-store": "データストア",
     "event-app": "アプリ",
     "event-error": "エラー",
-    "event-other": "その他"
+    "event-other": "その他",
+    "clear-logs-title": "診断ログを消去",
+    "clear-logs-desc": "選択した範囲の診断ログを完全に消去します。この操作は元に戻せません。",
+    "clear-logs-confirm": "ログを消去"
   },
   "generalPanel": {
     "general-settings": "一般設定",
@@ -1658,7 +1663,8 @@
     "switch-to-profile": "{{profile}} に切り替え",
     "profile-conflict-webdav-warning": "同期された WebDAV 設定が他のアカウント（{{account}}）と競合しています。バックアップの上書きを防ぐため別のサブディレクトリを使用してください。",
     "profile-conflict-vector-warning": "同期されたベクトル検索 Worker URL が他のアカウント（{{account}}）と競合しています。アカウントごとに専用の Worker URL を使用してください。",
-    "dismiss": "閉じる"
+    "dismiss": "閉じる",
+    "remove-account-confirm-action": "アカウントを削除"
   },
   "appShell": {
     "loading": "読み込み中…",

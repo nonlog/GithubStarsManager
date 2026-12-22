@@ -11,6 +11,7 @@ import { Repository } from '../types';
 import { useAppStore } from '../store/useAppStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useReadmeFetch, pickReadmeCandidate } from '../hooks/useReadmeFetch';
+import { useKeepAliveViewActive } from '../hooks/useKeepAliveViewActive';
 import { buildReadmeVariants, DEFAULT_README_VARIANT, type ReadmeVariant } from '../utils/readmeVariants';
 import { isAbortError } from '../utils/abortUtils';
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog';
@@ -60,6 +61,7 @@ export const ReadmeModal: React.FC<ReadmeModalProps> = ({
     language: state.language,
     setReadmeModalOpen: state.setReadmeModalOpen,
   })));
+  const isViewActive = useKeepAliveViewActive();
   const [readmeContent, setReadmeContent] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -470,9 +472,9 @@ export const ReadmeModal: React.FC<ReadmeModalProps> = ({
   }, [displayContent, extractToc]);
 
   useEffect(() => {
-    setReadmeModalOpen(isOpen);
+    setReadmeModalOpen(isOpen && isViewActive);
     return () => setReadmeModalOpen(false);
-  }, [isOpen, setReadmeModalOpen]);
+  }, [isOpen, isViewActive, setReadmeModalOpen]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -729,7 +731,7 @@ export const ReadmeModal: React.FC<ReadmeModalProps> = ({
             {showToc && tocItems.length > 0 && (
               <>
                 <div
-                  className="app-readme-toc shrink-0 overflow-y-auto border-r border-subtle bg-navigator p-3 readme-scrollbar md:w-[var(--readme-toc-width)]"
+                  className="app-readme-toc shrink-0 overflow-y-auto border-r border-subtle bg-navigator p-3 readme-scrollbar md:w-(--readme-toc-width)"
                   style={{ '--readme-toc-width': `${tocWidth}px` } as React.CSSProperties}
                 >
                   <h4 className="mb-2 px-2 text-label-sm font-medium text-tertiary">
