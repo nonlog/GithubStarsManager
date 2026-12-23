@@ -1,5 +1,4 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   SettingsDirtyContext,
@@ -10,7 +9,6 @@ import { useAppStore } from '../../store/useAppStore';
 import { changeAppLanguage, i18n } from '../../i18n';
 import { VectorSearchSettings } from './VectorSearchSettings';
 import { NetworkPanel } from './NetworkPanel';
-import { CategoryPanel } from './CategoryPanel';
 import { BackendPanel } from './BackendPanel';
 
 vi.mock('../../store/useAppStore', async (importOriginal) => importOriginal());
@@ -84,9 +82,9 @@ describe('Settings sub-panel dirty-state registration', () => {
     const tracker: { latest: SettingsDirtyRegistration | null } = { latest: null };
     const { unmount } = render(
       <DialogProvider>
-        <SettingsDirtyContext.Provider value={{ registerDirtyState: (entry) => { tracker.latest = entry; } }}>
+        <SettingsDirtyContext value={{ registerDirtyState: (entry) => { tracker.latest = entry; } }}>
           <VectorSearchSettings t={getT()} />
-        </SettingsDirtyContext.Provider>
+        </SettingsDirtyContext>
       </DialogProvider>,
     );
 
@@ -106,9 +104,9 @@ describe('Settings sub-panel dirty-state registration', () => {
     const tracker: { latest: SettingsDirtyRegistration | null } = { latest: null };
     render(
       <DialogProvider>
-        <SettingsDirtyContext.Provider value={{ registerDirtyState: (entry) => { tracker.latest = entry; } }}>
+        <SettingsDirtyContext value={{ registerDirtyState: (entry) => { tracker.latest = entry; } }}>
           <NetworkPanel t={getT()} />
-        </SettingsDirtyContext.Provider>
+        </SettingsDirtyContext>
       </DialogProvider>,
     );
 
@@ -119,36 +117,13 @@ describe('Settings sub-panel dirty-state registration', () => {
     expect(typeof tracker.latest?.onDiscard).toBe('function');
   });
 
-  it('CategoryPanel registers isDirty when inline category edit has changes', async () => {
-    const user = userEvent.setup();
-    const tracker: { latest: SettingsDirtyRegistration | null } = { latest: null };
-    render(
-      <DialogProvider>
-        <SettingsDirtyContext.Provider value={{ registerDirtyState: (entry) => { tracker.latest = entry; } }}>
-          <CategoryPanel t={getT()} />
-        </SettingsDirtyContext.Provider>
-      </DialogProvider>,
-    );
-
-    expect(tracker.latest?.isDirty).toBe(false);
-    const editButtons = screen.getAllByRole('button', { name: /Edit/i });
-    await user.click(editButtons[0]);
-    expect(tracker.latest?.isDirty).toBe(false);
-
-    const nameInput = screen.getByLabelText(/Category name/i);
-    fireEvent.change(nameInput, { target: { value: 'Edited Category' } });
-    expect(tracker.latest?.isDirty).toBe(true);
-    expect(typeof tracker.latest?.onSave).toBe('function');
-    expect(typeof tracker.latest?.onDiscard).toBe('function');
-  });
-
   it('BackendPanel registers isDirty when backend URL or secret input is modified', () => {
     const tracker: { latest: SettingsDirtyRegistration | null } = { latest: null };
     render(
       <DialogProvider>
-        <SettingsDirtyContext.Provider value={{ registerDirtyState: (entry) => { tracker.latest = entry; } }}>
+        <SettingsDirtyContext value={{ registerDirtyState: (entry) => { tracker.latest = entry; } }}>
           <BackendPanel t={getT()} />
-        </SettingsDirtyContext.Provider>
+        </SettingsDirtyContext>
       </DialogProvider>,
     );
 

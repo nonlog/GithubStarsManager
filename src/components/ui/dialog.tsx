@@ -1,15 +1,14 @@
 import * as React from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
-import { useKeepAliveViewActive } from '../../hooks/useKeepAliveViewActive';
 import { cn } from '../../lib/utils';
+import { useKeepAliveCloseAutoFocus, useKeepAliveOverlayOpen } from './useKeepAliveOverlay';
 
 const Dialog = ({
   open,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Root>) => {
-  const isViewActive = useKeepAliveViewActive();
-  const effectiveOpen = open === undefined ? undefined : open && isViewActive;
+  const effectiveOpen = useKeepAliveOverlayOpen(open);
 
   return <DialogPrimitive.Root open={effectiveOpen} {...props} />;
 };
@@ -44,19 +43,7 @@ const DialogContent = ({
   fullscreen?: boolean;
   onOverlayPointerDown?: React.PointerEventHandler<HTMLDivElement>;
 }) => {
-  const isViewActive = useKeepAliveViewActive();
-  const isViewActiveRef = React.useRef(isViewActive);
-  React.useLayoutEffect(() => {
-    isViewActiveRef.current = isViewActive;
-  }, [isViewActive]);
-
-  const handleCloseAutoFocus: React.ComponentProps<typeof DialogPrimitive.Content>['onCloseAutoFocus'] = (event) => {
-    if (!isViewActiveRef.current) {
-      event.preventDefault();
-      return;
-    }
-    onCloseAutoFocus?.(event);
-  };
+  const handleCloseAutoFocus = useKeepAliveCloseAutoFocus(onCloseAutoFocus);
 
   return (
     <DialogPortal>
@@ -64,10 +51,10 @@ const DialogContent = ({
       <DialogPrimitive.Content
         ref={ref}
         className={cn(
-          'app-dialog-content fixed z-modal overflow-y-auto bg-floating text-foreground shadow-elev-3 outline-none',
+          'app-dialog-content fixed z-modal bg-floating text-foreground shadow-elev-3 outline-none',
           fullscreen
             ? 'app-dialog-fullscreen'
-            : 'motion-dialog left-1/2 top-1/2 grid max-h-[85vh] w-[calc(100%_-_2rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl p-5',
+            : 'motion-dialog left-1/2 top-1/2 grid max-h-[85vh] w-[calc(100%_-_2rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl p-5',
           className,
         )}
         onCloseAutoFocus={handleCloseAutoFocus}
