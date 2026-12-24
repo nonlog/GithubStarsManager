@@ -157,12 +157,7 @@ export default defineConfig([
   },
   {
     extends: [js.configs.recommended],
-    files: [
-      '*.js',
-      'scripts/**/*.mjs',
-      '.github/ui-preview/**/*.mjs',
-      'cloudflare-worker/deploy.mjs',
-    ],
+    files: ['*.js', 'scripts/**/*.mjs', 'cloudflare-worker/deploy.mjs'],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'module',
@@ -170,7 +165,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['.github/ui-preview/shoot.mjs', '.github/ui-preview/seed.mjs'],
+    files: ['scripts/ui-preview/shoot.mjs', 'scripts/ui-preview/seed.mjs'],
     languageOptions: {
       globals: {
         ...globals.node,
@@ -246,13 +241,12 @@ export default defineConfig([
   },
   {
     /**
-     * React 19 Context guardrail across production source files:
+     * React 19 Context guardrail across production source files and frontend tests:
      * render <MyContext value={...}> directly instead of deprecated <MyContext.Provider>.
      * Non-context Radix primitives (e.g. ToastPrimitive.Provider, TooltipPrimitive.Provider)
      * remain allowed.
      */
     files: ['src/**/*.{ts,tsx}'],
-    ignores: ['src/**/*.test.{ts,tsx}'],
     rules: {
       'no-restricted-syntax': ['error', BANNED_REACT_CONTEXT_PROVIDER_SELECTOR],
     },
