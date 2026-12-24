@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff, LoaderCircle } from 'lucide-react';
+import { LoaderCircle } from 'lucide-react';
 import { useT } from '../i18n/useT';
 import { DUPLICATE_ACCOUNT_ERROR } from '../hooks/useAccountProfiles';
 import { Button } from './ui/button';
 import { Checkbox } from './ui/checkbox';
-import { Input } from './ui/input';
+import { PasswordInput } from './ui/password-input';
 import { Modal } from './Modal';
 
 interface AddAccountModalProps {
@@ -57,12 +57,11 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
       await onSubmit(token.trim(), copySettings);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
-      const status = typeof (err as { status?: unknown })?.status === 'number'
-        ? (err as { status: number }).status
-        : undefined;
-      const isAuthError =
-        status === 401 ||
-        /\b401\b|bad credentials|unauthorized/i.test(msg);
+      const status =
+        typeof (err as { status?: unknown })?.status === 'number'
+          ? (err as { status: number }).status
+          : undefined;
+      const isAuthError = status === 401 || /\b401\b|bad credentials|unauthorized/i.test(msg);
       if (msg === DUPLICATE_ACCOUNT_ERROR) {
         setError(t('accountSwitcher.duplicate-account-error'));
       } else if (isAuthError || !msg) {
@@ -94,32 +93,21 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
             <label htmlFor="add-account-pat" className="text-label font-medium text-foreground">
               {t('accountSwitcher.github-pat-label')}
             </label>
-            <div className="relative">
-              <Input
-                id="add-account-pat"
-                type={showToken ? 'text' : 'password'}
-                value={token}
-                onChange={(e) => {
-                  setToken(e.target.value);
-                  if (error) setError(null);
-                }}
-                placeholder={t('accountSwitcher.github-pat-placeholder')}
-                autoComplete="off"
-                disabled={submitting}
-                className="pr-9"
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className="absolute right-1 top-1/2 -translate-y-1/2 text-tertiary hover:text-foreground"
-                onClick={() => setShowToken((prev) => !prev)}
-                aria-label={showToken ? t('accountSwitcher.hide-token') : t('accountSwitcher.show-token')}
-                disabled={submitting}
-              >
-                {showToken ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
-              </Button>
-            </div>
+            <PasswordInput
+              id="add-account-pat"
+              visible={showToken}
+              onVisibleChange={setShowToken}
+              showLabel={t('accountSwitcher.show-token')}
+              hideLabel={t('accountSwitcher.hide-token')}
+              value={token}
+              onChange={(e) => {
+                setToken(e.target.value);
+                if (error) setError(null);
+              }}
+              placeholder={t('accountSwitcher.github-pat-placeholder')}
+              autoComplete="off"
+              disabled={submitting}
+            />
           </div>
 
           <div className="flex items-start gap-2.5 rounded-md bg-sunken px-3 py-2.5 shadow-elev-0">
@@ -139,18 +127,16 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
           </div>
 
           {error && (
-            <p className="rounded-md bg-destructive-tint px-3 py-2 text-label-sm text-destructive" role="alert">
+            <p
+              className="rounded-md bg-destructive-tint px-3 py-2 text-label-sm text-destructive"
+              role="alert"
+            >
               {error}
             </p>
           )}
 
           <div className="flex justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={requestClose}
-              disabled={submitting}
-            >
+            <Button type="button" variant="outline" onClick={requestClose} disabled={submitting}>
               {t('accountSwitcher.cancel')}
             </Button>
             <Button type="submit" variant="primary" disabled={submitting || !token.trim()}>

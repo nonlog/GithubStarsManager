@@ -48,9 +48,7 @@ const OverlaySkeletonBody: React.FC<{
   if (contentVariant === 'list') {
     return (
       <div className="flex flex-col gap-3">
-        {showStatusText ? (
-          <p className="text-label-sm text-secondary">{statusText}</p>
-        ) : null}
+        {showStatusText ? <p className="text-label-sm text-secondary">{statusText}</p> : null}
         {[0, 1, 2, 3].map((index) => (
           <div
             key={index}
@@ -69,9 +67,7 @@ const OverlaySkeletonBody: React.FC<{
 
   return (
     <div className="flex flex-col gap-4">
-      {showStatusText ? (
-        <p className="text-label-sm text-secondary">{statusText}</p>
-      ) : null}
+      {showStatusText ? <p className="text-label-sm text-secondary">{statusText}</p> : null}
       <div className="space-y-2.5">
         <Skeleton className="h-4 w-1/3" />
         <Skeleton className="h-9 w-full rounded-md" />
@@ -118,7 +114,9 @@ export const LazyOverlayFallback: React.FC<LazyOverlayFallbackProps> = ({
       if (
         event.key === 'Escape' &&
         !event.defaultPrevented &&
-        !document.querySelector('[role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"]')
+        !document.querySelector(
+          '[role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"]',
+        )
       ) {
         event.preventDefault();
         onClose();
@@ -135,12 +133,12 @@ export const LazyOverlayFallback: React.FC<LazyOverlayFallbackProps> = ({
         aria-label={title}
         data-bulk-action-toolbar="true"
         className={cn(
-          'fixed bottom-0 left-0 right-0 z-toolbar border-t border-subtle bg-floating shadow-elev-3',
+          'bulk-action-toolbar-dock fixed bottom-0 z-toolbar border-t border-subtle bg-floating shadow-elev-3 lg:border-s lg:border-subtle',
           className,
         )}
       >
         <div
-          className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6"
+          className="mx-auto flex w-full max-w-7xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:mx-0 lg:max-w-none lg:ps-5 lg:pe-7"
           role="status"
           aria-live="polite"
         >
@@ -171,7 +169,12 @@ export const LazyOverlayFallback: React.FC<LazyOverlayFallbackProps> = ({
 
   if (variant === 'sheet') {
     return (
-      <Sheet open onOpenChange={(open) => { if (!open) onClose?.(); }}>
+      <Sheet
+        open
+        onOpenChange={(open) => {
+          if (!open) onClose?.();
+        }}
+      >
         <SheetContent
           side={side}
           showClose={Boolean(onClose)}
@@ -209,16 +212,19 @@ export const LazyOverlayFallback: React.FC<LazyOverlayFallbackProps> = ({
   }
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose?.(); }}>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose?.();
+      }}
+    >
       <DialogContent
         fullscreen={fullscreen}
         showClose={Boolean(onClose)}
         closeLabel={resolvedCloseLabel}
         aria-describedby={undefined}
         className={cn(
-          fullscreen
-            ? 'flex flex-col overflow-hidden p-6'
-            : 'w-[calc(100%_-_2rem)] max-w-lg p-6',
+          fullscreen ? 'flex flex-col overflow-hidden p-6' : 'w-[calc(100%_-_2rem)] max-w-lg p-6',
           className,
         )}
         onEscapeKeyDown={handleEscapeKeyDown}

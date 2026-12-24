@@ -57,9 +57,8 @@ describe('useNetworkActions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.backendInit.mockResolvedValue(undefined);
-    mockUseAppStore.mockImplementation(((selector?: (state: typeof storeState) => unknown) => (
-      selector ? selector(storeState) : storeState
-    )) as typeof useAppStore);
+    mockUseAppStore.mockImplementation(((selector?: (state: typeof storeState) => unknown) =>
+      selector ? selector(storeState) : storeState) as typeof useAppStore);
     Object.assign(mockUseAppStore, { getState: () => storeState });
   });
 
@@ -67,23 +66,53 @@ describe('useNetworkActions', () => {
     const { result } = renderHook(() => useNetworkActions());
 
     expect(result.current.canUseProxy).toBe(false);
-    await act(async () => { await result.current.testRpc(); });
+    await act(async () => {
+      await result.current.testRpc();
+    });
     expect(mocks.testRpcDownload).toHaveBeenCalledWith(rpcDownloadConfig, undefined);
   });
 
   it('passes the proxy password to the Store so it persists with the proxy configuration', async () => {
     const { result } = renderHook(() => useNetworkActions());
 
-    await act(async () => { await result.current.saveProxy(); });
+    await act(async () => {
+      await result.current.saveProxy();
+    });
 
-    expect(mocks.setProxyConfig).toHaveBeenCalledWith(expect.objectContaining({ password: 'proxy-password' }));
+    expect(mocks.setProxyConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ password: 'proxy-password' }),
+    );
   });
 
   it('passes the RPC secret to the store action so its intentional persistence is retained', async () => {
     const { result } = renderHook(() => useNetworkActions());
 
-    await act(async () => { await result.current.saveRpc(); });
+    await act(async () => {
+      await result.current.saveRpc();
+    });
 
-    expect(mocks.setRpcDownloadConfig).toHaveBeenCalledWith(expect.objectContaining({ secret: 'rpc-secret' }));
+    expect(mocks.setRpcDownloadConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ secret: 'rpc-secret' }),
+    );
+  });
+
+  it('validates required host and port range 1-65535 for proxy and RPC without restricting local hosts', () => {
+    const { result } = renderHook(() => useNetworkActions());
+
+    expect(result.current.validateProxy()).toEqual({});
+    expect(result.current.validateRpc()).toEqual({});
+
+    act(() => {
+      result.current.setForm({ ...proxyConfig, host: '   ', port: 0 });
+      result.current.setRpcForm({ ...rpcDownloadConfig, host: '', port: 70000 });
+    });
+
+    const proxyErrors = result.current.validateProxy();
+    expect(proxyErrors.proxyHost).toBeTruthy();
+    expect(proxyErrors.proxyPort).toBeTruthy();
+
+    const rpcErrors = result.current.validateRpc();
+    expect(rpcErrors.rpcHost).toBeTruthy();
+    expect(rpcErrors.rpcPort).toBeTruthy();
   });
 });

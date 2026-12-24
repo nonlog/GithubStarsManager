@@ -29,7 +29,9 @@
     "feed-type-json": "JSON 피드",
     "detected-as-rss": "RSS / Atom 피드로 자동 감지됨",
     "detected-as-json": "JSON 피드로 자동 감지됨",
-    "show-json-example": "JSON 형식 예시"
+    "show-json-example": "JSON 형식 예시",
+    "view-json-example": "JSON 형식 예시 보기",
+    "hide-json-example": "JSON 형식 예시 숨기기"
   },
   "discoverySidebar": {
     "just-now": "방금 전",
@@ -143,7 +145,8 @@
     "clear-filters": "필터 초기화",
     "pause-analysis": "분석 일시중지",
     "resume-analysis": "분석 재개",
-    "analysis-paused": "일시중지됨"
+    "analysis-paused": "일시중지됨",
+    "grace-retained-badge": "방금 스타함 · 닫으면 숨김"
   },
   "weeklyIssueModal": {
     "submission-v1": "기여 #{{v1}}",

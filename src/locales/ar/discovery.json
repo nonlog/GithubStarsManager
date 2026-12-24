@@ -29,7 +29,9 @@
     "feed-type-json": "خلاصة JSON",
     "detected-as-rss": "تم الاكتشاف تلقائيًا كخلاصة RSS / Atom",
     "detected-as-json": "تم الاكتشاف تلقائيًا كخلاصة JSON",
-    "show-json-example": "مثال لتنسيق JSON"
+    "show-json-example": "مثال لتنسيق JSON",
+    "view-json-example": "عرض مثال تنسيق JSON",
+    "hide-json-example": "إخفاء مثال تنسيق JSON"
   },
   "discoverySidebar": {
     "just-now": "الآن",
@@ -143,7 +145,8 @@
     "clear-filters": "مسح التصفية",
     "pause-analysis": "إيقاف التحليل مؤقتًا",
     "resume-analysis": "استئناف التحليل",
-    "analysis-paused": "متوقف مؤقتًا"
+    "analysis-paused": "متوقف مؤقتًا",
+    "grace-retained-badge": "أُضيف للتو · يُخفى عند الإغلاق"
   },
   "weeklyIssueModal": {
     "submission-v1": "إرسال #{{v1}}",

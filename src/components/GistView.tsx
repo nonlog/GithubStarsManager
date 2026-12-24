@@ -1,7 +1,3 @@
-
-
-
-
 import { useT } from '../i18n/useT';
 import { Input } from './ui/input';
 import { Button } from './ui/button';
@@ -21,6 +17,7 @@ import {
   FileCode2,
   CircleHelp,
   LoaderCircle,
+  Pause,
   Plus,
   RefreshCw,
   Search,
@@ -35,12 +32,20 @@ import { GistCard } from './GistCard';
 import { GistDetailModal } from './GistDetailModal';
 import { GistEditorModal } from './GistEditorModal';
 import { AIAnalysisInlineProgressBar } from './AIAnalysisInlineProgressBar';
-import { useGistActions, type GistCreateInput, type GistUpdateInput } from '../features/gists/hooks/useGistActions';
+import {
+  useGistActions,
+  type GistCreateInput,
+  type GistUpdateInput,
+} from '../features/gists/hooks/useGistActions';
 import { useAIConfigStatus } from '../hooks/useAIConfigStatus';
 import { AISetupIndicatorDot, AISetupPopover } from './AISetupPopover';
 import { useAppStore } from '../store/useAppStore';
 import type { Gist, GistCategoryId } from '../types';
-import { filterAndSortGists, getGistCategoryItems, resolveGistAiSearchResults } from '../utils/gistUtils';
+import {
+  filterAndSortGists,
+  getGistCategoryItems,
+  resolveGistAiSearchResults,
+} from '../utils/gistUtils';
 import { WorkspacePageHeader } from './WorkspacePageHeader';
 import { ContextSidebarBody } from './ContextSidebarBody';
 import { useSafeWindowVirtualizer } from '../hooks/useSafeWindowVirtualizer';
@@ -103,6 +108,9 @@ export const GistView: React.FC = () => {
   const [scrollMargin, setScrollMargin] = useState(0);
   const t = useT('gists');
   const [query, setQuery] = useState(gistSearchFilters.query);
+  const [isComposing, setIsComposing] = useState(false);
+  const [isAiSearchActive, setIsAiSearchActive] = useState(false);
+  const searchDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [detailGist, setDetailGist] = useState<Gist | null>(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
@@ -110,26 +118,45 @@ export const GistView: React.FC = () => {
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const detailRequestSeqRef = useRef(0);
 
+  const clearSearchDebounce = useCallback(() => {
+    if (searchDebounceTimerRef.current !== null) {
+      clearTimeout(searchDebounceTimerRef.current);
+      searchDebounceTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearSearchDebounce, [clearSearchDebounce]);
+
   useSearchShortcuts({
     inputRef: searchInputRef,
     onFocusSearch: () => {
       searchInputRef.current?.focus();
     },
     onClearSearch: () => {
+      clearSearchDebounce();
+      aiSearchSnapshotRef.current = null;
+      setIsAiSearchActive(false);
       setQuery('');
       setGistSearchFilters({ query: '' });
     },
   });
 
-  const categoryItems = useMemo(() => ({
-    all: getGistCategoryItems('all', gists, starredGists, user?.login),
-    starred: getGistCategoryItems('starred', gists, starredGists, user?.login),
-    mine: getGistCategoryItems('mine', gists, starredGists, user?.login),
-  }), [gists, starredGists, user?.login]);
+  const categoryItems = useMemo(
+    () => ({
+      all: getGistCategoryItems('all', gists, starredGists, user?.login),
+      starred: getGistCategoryItems('starred', gists, starredGists, user?.login),
+      mine: getGistCategoryItems('mine', gists, starredGists, user?.login),
+    }),
+    [gists, starredGists, user?.login],
+  );
 
   const currentCategoryItems = categoryItems[selectedGistCategory];
-  const hasActiveGistFilters = Boolean(gistSearchFilters.query.trim()) || gistSearchFilters.isAnalyzed !== undefined;
+  const hasActiveGistFilters =
+    Boolean(gistSearchFilters.query.trim()) || gistSearchFilters.isAnalyzed !== undefined;
   const clearGistFilters = () => {
+    clearSearchDebounce();
+    aiSearchSnapshotRef.current = null;
+    setIsAiSearchActive(false);
     setQuery('');
     setGistSearchFilters({ query: '', isAnalyzed: undefined });
   };
@@ -147,31 +174,60 @@ export const GistView: React.FC = () => {
 
   useEffect(() => {
     const snapshot = aiSearchSnapshotRef.current;
-    const matchesAiContext = snapshot
-      && snapshot.query === gistSearchFilters.query
-      && snapshot.category === selectedGistCategory;
+    const matchesAiContext =
+      snapshot &&
+      snapshot.query === gistSearchFilters.query &&
+      snapshot.category === selectedGistCategory;
     if (!matchesAiContext) {
       aiSearchSnapshotRef.current = null;
+      setIsAiSearchActive(false);
       setGistSearchResults(filterAndSortGists(currentCategoryItems, gistSearchFilters));
       return;
     }
-    const preserveAiOrder = snapshot.sortBy === gistSearchFilters.sortBy
-      && snapshot.sortOrder === gistSearchFilters.sortOrder;
-    setGistSearchResults(resolveGistAiSearchResults(
-      snapshot.results,
-      currentCategoryItems,
-      gistSearchFilters,
-      preserveAiOrder,
-    ));
+    setIsAiSearchActive(true);
+    const preserveAiOrder =
+      snapshot.sortBy === gistSearchFilters.sortBy &&
+      snapshot.sortOrder === gistSearchFilters.sortOrder;
+    setGistSearchResults(
+      resolveGistAiSearchResults(
+        snapshot.results,
+        currentCategoryItems,
+        gistSearchFilters,
+        preserveAiOrder,
+      ),
+    );
   }, [currentCategoryItems, gistSearchFilters, selectedGistCategory, setGistSearchResults]);
 
+  useEffect(() => {
+    clearSearchDebounce();
+    if (isComposing) return;
+    if (query === gistSearchFilters.query) return;
+    if (!query.trim()) {
+      aiSearchSnapshotRef.current = null;
+      setIsAiSearchActive(false);
+      setGistSearchFilters({ query: '' });
+      return;
+    }
+    searchDebounceTimerRef.current = setTimeout(() => {
+      searchDebounceTimerRef.current = null;
+      aiSearchSnapshotRef.current = null;
+      setIsAiSearchActive(false);
+      setGistSearchFilters({ query });
+    }, 300);
+    return clearSearchDebounce;
+  }, [query, isComposing, gistSearchFilters.query, setGistSearchFilters, clearSearchDebounce]);
+
   const basicSearch = () => {
+    clearSearchDebounce();
     aiSearchSnapshotRef.current = null;
+    setIsAiSearchActive(false);
     setGistSearchFilters({ query });
   };
 
   const aiSearch = () => {
+    clearSearchDebounce();
     aiSearchSnapshotRef.current = null;
+    setIsAiSearchActive(false);
     void runAiSearch(query, currentCategoryItems, (results) => {
       aiSearchSnapshotRef.current = {
         query,
@@ -180,27 +236,34 @@ export const GistView: React.FC = () => {
         sortOrder: gistSearchFilters.sortOrder,
         results,
       };
+      setIsAiSearchActive(true);
     });
   };
 
-  const openDetail = useCallback(async (gist: Gist) => {
-    const requestSeq = ++detailRequestSeqRef.current;
-    setDetailGist(gist);
-    setIsDetailOpen(true);
-    const detail = await fetchGistDetail(gist);
-    if (requestSeq !== detailRequestSeqRef.current || !detail) return;
-    setDetailGist(detail);
-  }, [fetchGistDetail]);
+  const openDetail = useCallback(
+    async (gist: Gist) => {
+      const requestSeq = ++detailRequestSeqRef.current;
+      setDetailGist(gist);
+      setIsDetailOpen(true);
+      const detail = await fetchGistDetail(gist);
+      if (requestSeq !== detailRequestSeqRef.current || !detail) return;
+      setDetailGist(detail);
+    },
+    [fetchGistDetail],
+  );
 
   const handleEditGist = useCallback((target: Gist) => {
     setEditingGist(target);
     setIsEditorOpen(true);
   }, []);
 
-  const handleUnstarredGist = useCallback((gistId: string) => {
-    const latestStarred = useAppStore.getState().starredGists;
-    setStarredGists(latestStarred.filter(item => item.id !== gistId));
-  }, [setStarredGists]);
+  const handleUnstarredGist = useCallback(
+    (gistId: string) => {
+      const latestStarred = useAppStore.getState().starredGists;
+      setStarredGists(latestStarred.filter((item) => item.id !== gistId));
+    },
+    [setStarredGists],
+  );
 
   const handleSubmitGist = async (input: GistCreateInput | GistUpdateInput) => {
     return submitGist(input, editingGist);
@@ -217,12 +280,13 @@ export const GistView: React.FC = () => {
   const resolvedDetailGist = useMemo(() => {
     if (!detailGist) return null;
     const latestFromStore =
-      gists.find((item) => item.id === detailGist.id)
-      || starredGists.find((item) => item.id === detailGist.id);
+      gists.find((item) => item.id === detailGist.id) ||
+      starredGists.find((item) => item.id === detailGist.id);
     if (!latestFromStore) return detailGist;
     return {
       ...latestFromStore,
-      files: Object.keys(detailGist.files || {}).length > 0 ? detailGist.files : latestFromStore.files,
+      files:
+        Object.keys(detailGist.files || {}).length > 0 ? detailGist.files : latestFromStore.files,
     };
   }, [detailGist, gists, starredGists]);
 
@@ -251,7 +315,9 @@ export const GistView: React.FC = () => {
       >
         <div className="context-sidebar-head min-h-[44px]! px-4! pt-3! pb-1.5!">
           <div className="flex min-w-0 items-center gap-1.5">
-            <h2 className="app-side-title truncate text-label-lg! font-semibold!">{t('gistView.sidebar-title')}</h2>
+            <h2 className="app-side-title truncate text-label-lg! font-semibold!">
+              {t('gistView.sidebar-title')}
+            </h2>
             <Popover>
               <PopoverTrigger asChild>
                 <Button
@@ -297,7 +363,7 @@ export const GistView: React.FC = () => {
           <section className="app-side-section" aria-label={t('gistView.scope')}>
             <p className="app-section-label app-side-group-label">{t('gistView.scope')}</p>
             <div className="app-side-list">
-              {gistCategories.map(categoryId => {
+              {gistCategories.map((categoryId) => {
                 const Icon = categoryIcons[categoryId];
                 const active = selectedGistCategory === categoryId;
                 return (
@@ -313,9 +379,7 @@ export const GistView: React.FC = () => {
                       <Icon className="h-4 w-4" />
                       <span>{t(`gistView.category-${categoryId}`)}</span>
                     </span>
-                    <span className="app-side-count">
-                      {categoryItems[categoryId].length}
-                    </span>
+                    <span className="app-side-count">{categoryItems[categoryId].length}</span>
                   </Button>
                 );
               })}
@@ -323,7 +387,9 @@ export const GistView: React.FC = () => {
           </section>
 
           <section className="app-side-section" aria-label={t('gistView.analysis-status')}>
-            <p className="app-section-label app-side-group-label">{t('gistView.analysis-status')}</p>
+            <p className="app-section-label app-side-group-label">
+              {t('gistView.analysis-status')}
+            </p>
             <div className="app-side-list">
               <Button
                 type="button"
@@ -373,7 +439,6 @@ export const GistView: React.FC = () => {
             <span>{t(`gistView.category-${selectedGistCategory}`)}</span>
           </div>
           <div className="app-side-foot-meta">
-            <span>{t('gistView.gist-count', { count: currentCategoryItems.length })}</span>
             <span>{t('gistView.analyzed-count', { count: analyzedGistCount })}</span>
           </div>
         </div>
@@ -383,11 +448,22 @@ export const GistView: React.FC = () => {
         <WorkspacePageHeader
           eyebrow={t('gistView.library-label')}
           title={t('app:header.menu-gists')}
-          meta={(
-            <span className="app-workspace-meta-pill">
-              {t('gistView.gist-count', { count: gistSearchResults.length })}
-            </span>
-          )}
+          meta={
+            <>
+              <span className="app-workspace-meta-pill">
+                {t('gistView.gist-count', { count: gistSearchResults.length })}
+              </span>
+              {gistSearchFilters.query &&
+                (isAiSearchActive ? (
+                  <span className="inline-flex items-center gap-1 text-accent-text">
+                    <Bot className="size-3.5" aria-hidden="true" />
+                    <span>{t('gistView.ai-search-active')}</span>
+                  </span>
+                ) : (
+                  <span className="text-accent-text">{t('gistView.search-applied')}</span>
+                ))}
+            </>
+          }
         />
         <div className="ui-toolbar app-page-toolbar app-gist-toolbar">
           <div className="flex flex-col gap-2.5">
@@ -397,9 +473,27 @@ export const GistView: React.FC = () => {
                 <Input
                   ref={searchInputRef}
                   value={query}
-                  onChange={(event) => setQuery(event.target.value)}
+                  onChange={(event) => {
+                    const nextValue = event.target.value;
+                    setQuery(nextValue);
+                    if (!nextValue.trim()) {
+                      clearSearchDebounce();
+                      aiSearchSnapshotRef.current = null;
+                      setIsAiSearchActive(false);
+                      setGistSearchFilters({ query: '' });
+                    }
+                  }}
+                  onCompositionStart={() => {
+                    setIsComposing(true);
+                    clearSearchDebounce();
+                  }}
+                  onCompositionEnd={() => {
+                    setIsComposing(false);
+                  }}
                   onKeyDown={(event) => {
-                    if (event.key === 'Enter' && !event.nativeEvent.isComposing) basicSearch();
+                    if (event.key === 'Enter' && !event.nativeEvent.isComposing && !isComposing) {
+                      basicSearch();
+                    }
                   }}
                   aria-label={t('gistView.search-gists-filenames-or-summaries')}
                   className="w-full pl-8 pr-8"
@@ -411,6 +505,9 @@ export const GistView: React.FC = () => {
                     variant="ghost"
                     size="icon-sm"
                     onClick={() => {
+                      clearSearchDebounce();
+                      aiSearchSnapshotRef.current = null;
+                      setIsAiSearchActive(false);
                       setQuery('');
                       setGistSearchFilters({ query: '' });
                     }}
@@ -422,17 +519,35 @@ export const GistView: React.FC = () => {
                   </Button>
                 )}
               </div>
-              <Button
-                type="button"
-                variant="secondary"
-                size="lg"
-                onClick={aiSearch}
-                disabled={isSearching || !query.trim()}
-                className="gap-1.5"
-              >
-                {isSearching ? <LoaderCircle className="size-3.5 animate-spin" /> : <Bot className="size-3.5" />}
-                {t('gistView.ai-search')}
-              </Button>
+              {aiConfigStatus.isConfigured ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="lg"
+                  onClick={aiSearch}
+                  disabled={isSearching || !query.trim()}
+                  className={`gap-1.5 ${
+                    isAiSearchActive || isSearching
+                      ? 'bg-accent-tint text-accent-text shadow-[0_0_0_1px_var(--accent-tint-strong)] hover:bg-accent-tint-strong hover:text-accent-text'
+                      : ''
+                  }`}
+                >
+                  {isSearching ? (
+                    <LoaderCircle className="size-3.5 animate-spin" />
+                  ) : (
+                    <Bot className="size-3.5" />
+                  )}
+                  {t('gistView.ai-search')}
+                </Button>
+              ) : (
+                <AISetupPopover reason={aiConfigStatus.reason} align="end">
+                  <Button type="button" variant="secondary" size="lg" className="gap-1.5">
+                    <Bot className="size-3.5" aria-hidden="true" />
+                    <span>{t('gistView.ai-search')}</span>
+                    <AISetupIndicatorDot />
+                  </Button>
+                </AISetupPopover>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -445,7 +560,15 @@ export const GistView: React.FC = () => {
                     disabled={isAnalyzingAll || gistSearchResults.length === 0}
                     className="gap-1.5"
                   >
-                    {isAnalyzingAll ? <LoaderCircle className="size-3.5 animate-spin" /> : <Bot className="size-3.5" />}
+                    {isAnalyzingAll ? (
+                      isAnalysisPaused ? (
+                        <Pause className="size-3.5" aria-hidden="true" />
+                      ) : (
+                        <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+                      )
+                    ) : (
+                      <Bot className="size-3.5" aria-hidden="true" />
+                    )}
                     {t('gistView.ai-analyze')}
                   </Button>
                 ) : (
@@ -505,7 +628,9 @@ export const GistView: React.FC = () => {
                       aria-label={t('gistView.gist-sort-order')}
                       className="h-control w-40 justify-between! gap-1.5 rounded-md border border-default bg-sunken px-2.5 text-left! font-medium hover:border-alpha-strong"
                     >
-                      <span className="truncate text-left">{t(`gistView.sort-${gistSearchFilters.sortBy}`)}</span>
+                      <span className="truncate text-left">
+                        {t(`gistView.sort-${gistSearchFilters.sortBy}`)}
+                      </span>
                       <ChevronDown className="size-3.5 shrink-0 text-tertiary" />
                     </Button>
                   </DropdownMenuTrigger>
@@ -514,7 +639,7 @@ export const GistView: React.FC = () => {
                       value={gistSearchFilters.sortBy}
                       onValueChange={(value) => {
                         if (sortOptions.some((option) => option === value)) {
-                          setGistSearchFilters({ sortBy: value as typeof sortOptions[number] });
+                          setGistSearchFilters({ sortBy: value as (typeof sortOptions)[number] });
                         }
                       }}
                     >
@@ -522,7 +647,11 @@ export const GistView: React.FC = () => {
                         <DropdownMenuRadioItem
                           key={option}
                           value={option}
-                          className={gistSearchFilters.sortBy === option ? 'bg-fill-selected text-foreground font-medium' : undefined}
+                          className={
+                            gistSearchFilters.sortBy === option
+                              ? 'bg-fill-selected text-foreground font-medium'
+                              : undefined
+                          }
                         >
                           {t(`gistView.sort-${option}`)}
                         </DropdownMenuRadioItem>
@@ -533,7 +662,11 @@ export const GistView: React.FC = () => {
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => setGistSearchFilters({ sortOrder: gistSearchFilters.sortOrder === 'desc' ? 'asc' : 'desc' })}
+                  onClick={() =>
+                    setGistSearchFilters({
+                      sortOrder: gistSearchFilters.sortOrder === 'desc' ? 'asc' : 'desc',
+                    })
+                  }
                 >
                   {gistSearchFilters.sortOrder === 'desc' ? t('gistView.desc') : t('gistView.asc')}
                 </Button>
@@ -554,16 +687,15 @@ export const GistView: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex items-center justify-between text-label-sm text-tertiary tabular-nums">
-          <span>{t('gistView.gist-count', { count: gistSearchResults.length })}</span>
-          {gistSearchFilters.query && <span className="text-accent-text">{t('gistView.search-applied')}</span>}
-        </div>
-
         {gistSearchResults.length > 0 ? (
           <div ref={listContainerRef} className="app-flat-list app-gist-list">
             <div
               className="app-virtual-list-inner"
-              style={{ height: `${gistVirtualizer.getTotalSize()}px`, position: 'relative', width: '100%' }}
+              style={{
+                height: `${gistVirtualizer.getTotalSize()}px`,
+                position: 'relative',
+                width: '100%',
+              }}
             >
               {virtualGistItems.map((virtualRow) => {
                 const gist = gistSearchResults[virtualRow.index];
@@ -572,7 +704,9 @@ export const GistView: React.FC = () => {
                   <div
                     key={virtualRow.key}
                     data-index={virtualRow.index}
-                    data-last-row={virtualRow.index === gistSearchResults.length - 1 ? 'true' : undefined}
+                    data-last-row={
+                      virtualRow.index === gistSearchResults.length - 1 ? 'true' : undefined
+                    }
                     ref={gistVirtualizer.measureElement}
                     className="app-virtual-list-row"
                     style={{
@@ -634,7 +768,10 @@ export const GistView: React.FC = () => {
                   disabled={isRefreshing}
                   className="gap-1.5"
                 >
-                  <RefreshCw className={`size-3.5 ${isRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+                  <RefreshCw
+                    className={`size-3.5 ${isRefreshing ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
                   {t('gistView.sync-gists')}
                 </Button>
                 <Button
@@ -670,10 +807,12 @@ export const GistView: React.FC = () => {
           handleEditGist(target);
         }}
         onUnstar={(target) => unstarGist(target, handleUnstarredGist)}
-        onDelete={(target) => deleteGist(target, () => {
-          setIsDetailOpen(false);
-          setDetailGist(null);
-        })}
+        onDelete={(target) =>
+          deleteGist(target, () => {
+            setIsDetailOpen(false);
+            setDetailGist(null);
+          })
+        }
       />
       <GistEditorModal
         gist={editingGist}

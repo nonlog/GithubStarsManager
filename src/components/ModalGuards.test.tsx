@@ -95,7 +95,9 @@ describe('Unified modal unsaved-change guards, pinned footers, and closeDisabled
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
 
     // Dirty auth_token guards Done and Escape
-    fireEvent.change(screen.getByPlaceholderText('auth_token'), { target: { value: 'draft-token' } });
+    fireEvent.change(screen.getByPlaceholderText('auth_token'), {
+      target: { value: 'draft-token' },
+    });
     await user.click(screen.getByRole('button', { name: 'Done' }));
     expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -142,8 +144,12 @@ describe('Unified modal unsaved-change guards, pinned footers, and closeDisabled
     await user.click(screen.getByRole('button', { name: /Add WebDAV/i }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText(/Configuration Name/i), { target: { value: 'Nutstore' } });
-    const footerCancel = screen.getByTestId('modal-footer').querySelector('button') as HTMLButtonElement;
+    fireEvent.change(screen.getByLabelText(/Configuration Name/i), {
+      target: { value: 'Nutstore' },
+    });
+    const footerCancel = screen
+      .getByTestId('modal-footer')
+      .querySelector('button') as HTMLButtonElement;
     await user.click(footerCancel);
     expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
 
@@ -222,7 +228,37 @@ describe('Unified modal unsaved-change guards, pinned footers, and closeDisabled
     expect(screen.getByTestId('modal-scroll-area')).toBeInTheDocument();
     expect(screen.getByTestId('modal-footer')).toBeInTheDocument();
 
-    const footerClose = screen.getByTestId('modal-footer').querySelector('button') as HTMLButtonElement;
+    // JSON example is collapsed by default behind an accessible disclosure trigger
+    const jsonToggle = screen.getByRole('button', { name: 'View JSON format example' });
+    expect(jsonToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: 'Copy' })).not.toBeInTheDocument();
+
+    // Footer Close button is secondary while Add feed remains primary
+    const addFeedButton = screen.getByRole('button', { name: 'Add feed' });
+    expect(addFeedButton).toHaveClass('bg-accent-solid');
+
+    const footerClose = screen
+      .getByTestId('modal-footer')
+      .querySelector('button') as HTMLButtonElement;
+    expect(footerClose).toHaveClass('bg-secondary');
+    expect(footerClose).not.toHaveClass('bg-accent-solid');
+
+    // Bottom overflow indicator appears when scrollHeight > clientHeight and hides at bottom
+    const scrollArea = screen.getByTestId('modal-scroll-area');
+    Object.defineProperty(scrollArea, 'clientHeight', { value: 300, configurable: true });
+    Object.defineProperty(scrollArea, 'scrollHeight', { value: 600, configurable: true });
+    Object.defineProperty(scrollArea, 'scrollTop', {
+      value: 0,
+      writable: true,
+      configurable: true,
+    });
+    fireEvent.scroll(scrollArea);
+    expect(screen.getByTestId('modal-scroll-overflow-indicator')).toBeInTheDocument();
+
+    scrollArea.scrollTop = 300;
+    fireEvent.scroll(scrollArea);
+    expect(screen.queryByTestId('modal-scroll-overflow-indicator')).not.toBeInTheDocument();
+
     await user.click(footerClose);
     expect(onClose).toHaveBeenCalledTimes(1);
 
@@ -238,7 +274,12 @@ describe('Unified modal unsaved-change guards, pinned footers, and closeDisabled
     const user = userEvent.setup();
     const onClose = vi.fn();
     const deferred: { resolve: (() => void) | null } = { resolve: null };
-    const onRestore = vi.fn(() => new Promise<void>((resolve) => { deferred.resolve = resolve; }));
+    const onRestore = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          deferred.resolve = resolve;
+        }),
+    );
 
     render(
       <DialogProvider>
@@ -272,7 +313,12 @@ describe('Unified modal unsaved-change guards, pinned footers, and closeDisabled
     const user = userEvent.setup();
     const onOpenChange = vi.fn();
     const deferred: { resolve: (() => void) | null } = { resolve: null };
-    const onSubmit = vi.fn(() => new Promise<void>((resolve) => { deferred.resolve = resolve; }));
+    const onSubmit = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          deferred.resolve = resolve;
+        }),
+    );
 
     render(
       <DialogProvider>
@@ -285,7 +331,9 @@ describe('Unified modal unsaved-change guards, pinned footers, and closeDisabled
     expect(onOpenChange).toHaveBeenCalledWith(false);
 
     // Dirty PAT input prompts before closing
-    fireEvent.change(screen.getByLabelText(/Personal Access Token/i), { target: { value: 'test-token-value' } });
+    fireEvent.change(screen.getByLabelText(/Personal Access Token/i), {
+      target: { value: 'test-token-value' },
+    });
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Keep editing' }));
@@ -308,7 +356,12 @@ describe('Unified modal unsaved-change guards, pinned footers, and closeDisabled
     const user = userEvent.setup();
     const onClose = vi.fn();
     const deferred: { resolve: ((value: boolean) => void) | null } = { resolve: null };
-    const onConfirm = vi.fn(() => new Promise<boolean>((resolve) => { deferred.resolve = resolve; }));
+    const onConfirm = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          deferred.resolve = resolve;
+        }),
+    );
 
     render(
       <DialogProvider>

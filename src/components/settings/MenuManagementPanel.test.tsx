@@ -50,9 +50,28 @@ describe('MenuManagementPanel', () => {
 
     const reposLabel = tJa('header.menu-repositories');
     const gistsLabel = tJa('header.menu-gists');
-    expect(screen.getByRole('button', { name: tJa('menuManagementPanel.move-v1-up', { v1: reposLabel }) })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: tJa('menuManagementPanel.move-v1-down', { v1: gistsLabel }) })).toBeInTheDocument();
-    expect(screen.getByRole('switch', { name: tJa('menuManagementPanel.toggle-v1-visibility', { v1: gistsLabel }) })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', {
+        name: tJa('menuManagementPanel.move-v1-up', { v1: reposLabel }),
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', {
+        name: tJa('menuManagementPanel.move-v1-down', { v1: gistsLabel }),
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('switch', {
+        name: tJa('menuManagementPanel.toggle-v1-visibility', { v1: gistsLabel }),
+      }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /仓库/ })).not.toBeInTheDocument();
+  });
+
+  it('omits the duplicate Menu Management section heading because the active sub-tab already shows it', () => {
+    render(<MenuManagementPanel t={t} />);
+    expect(
+      screen.queryByRole('heading', { name: t('menuManagementPanel.menu-management') }),
+    ).not.toBeInTheDocument();
   });
 });

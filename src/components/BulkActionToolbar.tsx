@@ -1,11 +1,32 @@
-import { useT } from "../i18n/useT";
+import { useT } from '../i18n/useT';
 import React, { useState, useRef } from 'react';
-import { X, Star, FolderOpen, Bot, Bell, BellOff, SquareCheckBig, Square, LoaderCircle, Lock, LockOpen, RotateCcw, Ellipsis, type LucideIcon } from 'lucide-react';
+import {
+  X,
+  Star,
+  FolderOpen,
+  Bot,
+  Bell,
+  BellOff,
+  SquareCheckBig,
+  Square,
+  LoaderCircle,
+  Lock,
+  LockOpen,
+  RotateCcw,
+  Ellipsis,
+  type LucideIcon,
+} from 'lucide-react';
 import { Repository } from '../types';
 import { useAppStore } from '../store/useAppStore';
 import { useShallow } from 'zustand/react/shallow';
 import { Button } from './ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './ui/dropdown-menu';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from './ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
 import { usePluginActions } from '../plugins/hooks/usePluginActions';
@@ -64,12 +85,14 @@ export const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
   onDeselectAll,
   onBulkAction,
   onClose,
-  isVisible = true
+  isVisible = true,
 }) => {
-  const { language, currentView } = useAppStore(useShallow((state) => ({
-    language: state.language,
-    currentView: state.currentView,
-  })));
+  const { language, currentView } = useAppStore(
+    useShallow((state) => ({
+      language: state.language,
+      currentView: state.currentView,
+    })),
+  );
   const isRepositoriesViewActive = currentView === undefined || currentView === 'repositories';
   const pluginActions = usePluginActions('bulk-toolbar');
   const pluginExporters = usePluginExporters();
@@ -83,7 +106,13 @@ export const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
   const shakeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
 
-  useToastBottomObstacle('bulk-toolbar', shouldRender && !isClosing && isRepositoriesViewActive, toolbarRef, 72, 16);
+  useToastBottomObstacle(
+    'bulk-toolbar',
+    shouldRender && !isClosing && isRepositoriesViewActive,
+    toolbarRef,
+    72,
+    16,
+  );
   useBulkToolbarOffset(shouldRender && !isClosing && isRepositoriesViewActive, toolbarRef, 72);
 
   // 处理可见性变化，播放动画后再卸载
@@ -156,7 +185,9 @@ export const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
         repositories,
       });
       if (!operation.success) return toast(operation.error.message, 'error');
-      const url = URL.createObjectURL(new Blob([operation.result.content], { type: operation.result.mimeType }));
+      const url = URL.createObjectURL(
+        new Blob([operation.result.content], { type: operation.result.mimeType }),
+      );
       const anchor = document.createElement('a');
       anchor.href = url;
       anchor.download = operation.result.fileName;
@@ -195,12 +226,13 @@ export const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
   const t = useT('app');
   const isUnstarring = Boolean(unstarProgress && unstarProgress.total > 0);
   const isBusy = isProcessing || isUnstarring;
-  const unstarPercent = isUnstarring && unstarProgress
-    ? Math.min(100, Math.round((unstarProgress.current / unstarProgress.total) * 100))
-    : 0;
-  const isUnstarDisabledByArchive = allSelectedArchived ?? (
-    repositories.length > 0 && repositories.every((repo) => isArchivedRepository(repo) === true)
-  );
+  const unstarPercent =
+    isUnstarring && unstarProgress
+      ? Math.min(100, Math.round((unstarProgress.current / unstarProgress.total) * 100))
+      : 0;
+  const isUnstarDisabledByArchive =
+    allSelectedArchived ??
+    (repositories.length > 0 && repositories.every((repo) => isArchivedRepository(repo) === true));
   const unstarLabel = isUnstarDisabledByArchive
     ? t('repositories:bulkActionToolbar.all-selected-archived-unstar-disabled')
     : t('bulkActionToolbar.unstar-selected-repositories');
@@ -213,21 +245,22 @@ export const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
 
   if (!shouldRender) return null;
 
-  const hasPluginMenuItems = pluginActions.actions.length > 0 || pluginExporters.exporters.length > 0;
+  const hasPluginMenuItems =
+    pluginActions.actions.length > 0 || pluginExporters.exporters.length > 0;
 
   return (
     <div
       ref={toolbarRef}
       data-bulk-action-toolbar="true"
-      className={`fixed bottom-0 left-0 right-0 z-toolbar border-t border-subtle bg-floating shadow-elev-3 ${
+      className={`bulk-action-toolbar-dock fixed bottom-0 z-toolbar border-t border-subtle bg-floating shadow-elev-3 lg:border-s lg:border-subtle ${
         isClosing ? 'animate-slide-down' : 'animate-slide-up'
       } ${isShaking ? 'animate-shake' : ''}`}
       onClick={handleToolbarClick}
     >
-      <div className="mx-auto max-w-7xl px-4 py-2.5 sm:px-6">
+      <div className="mx-auto w-full max-w-7xl px-4 py-2.5 sm:px-6 lg:mx-0 lg:max-w-none lg:ps-5 lg:pe-7">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           {/* Selection Info */}
-          <div className="flex items-center justify-between gap-3 sm:justify-start">
+          <div className="flex shrink-0 items-center justify-between gap-3 sm:justify-start">
             <span className="text-label font-semibold text-foreground tabular-nums">
               {t('bulkActionToolbar.selected-selectedcount', { selectedCount: selectedCount })}
             </span>
@@ -270,18 +303,19 @@ export const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
                     </Button>
                   </span>
                 </TooltipTrigger>
-                <TooltipContent side="top">
-                  {t('bulkActionToolbar.deselect-all')}
-                </TooltipContent>
+                <TooltipContent side="top">{t('bulkActionToolbar.deselect-all')}</TooltipContent>
               </Tooltip>
             </div>
           </div>
 
           {/* Action Buttons or Active Unstar Progress */}
           {isUnstarring && unstarProgress ? (
-            <div className="flex flex-wrap items-center justify-between gap-2.5 sm:justify-end">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <LoaderCircle className="size-4 shrink-0 animate-spin text-accent-text" aria-hidden="true" />
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2.5 sm:justify-end">
+              <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+                <LoaderCircle
+                  className="size-4 shrink-0 animate-spin text-accent-text"
+                  aria-hidden="true"
+                />
                 <span className="text-label font-medium text-foreground tabular-nums">
                   {t('repositories:bulkActionToolbar.unstarring-progress', {
                     current: unstarProgress.current,
@@ -304,9 +338,7 @@ export const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
                     style={{ width: `${unstarPercent}%` }}
                   />
                 </div>
-                <span className="text-label-sm text-secondary tabular-nums">
-                  {unstarPercent}%
-                </span>
+                <span className="text-label-sm text-secondary tabular-nums">{unstarPercent}%</span>
                 <span className="text-label-sm text-tertiary">
                   {t('repositories:repositoryList.foreground-keep-tab-open-hint')}
                 </span>
@@ -322,7 +354,7 @@ export const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
               </Button>
             </div>
           ) : (
-            <div className="-mx-1 flex items-center justify-between gap-1.5 overflow-x-auto px-1 pb-0.5 sm:mx-0 sm:justify-start sm:px-0 sm:pb-0">
+            <div className="-mx-1 flex min-w-0 items-center justify-between gap-1.5 overflow-x-auto px-1 pb-0.5 sm:mx-0 sm:justify-end sm:px-0 sm:pb-0">
               {/* Primary Action 1: Categorize (single-click) */}
               <Button
                 type="button"
@@ -377,9 +409,7 @@ export const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
                       </Button>
                     </span>
                   </TooltipTrigger>
-                  <TooltipContent side="top">
-                    {unstarLabel}
-                  </TooltipContent>
+                  <TooltipContent side="top">{unstarLabel}</TooltipContent>
                 </Tooltip>
               ) : (
                 <Popover open={unstarConfirmOpen} onOpenChange={setUnstarConfirmOpen}>
@@ -402,7 +432,9 @@ export const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
                   </PopoverTrigger>
                   <PopoverContent side="top" align="end" className="w-72 p-3">
                     <p className="text-label font-medium text-foreground">
-                      {t('repositories:bulkActionToolbar.confirm-unstar-title', { count: selectedCount })}
+                      {t('repositories:bulkActionToolbar.confirm-unstar-title', {
+                        count: selectedCount,
+                      })}
                     </p>
                     <div className="mt-3 flex items-center justify-end gap-2">
                       <Button
@@ -465,7 +497,11 @@ export const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
                           disabled={isBusy}
                           onSelect={() => void runPluginAction(action)}
                         >
-                          <PluginIcon pluginId={action.pluginId} icon={action.icon} className="mr-2 size-4" />
+                          <PluginIcon
+                            pluginId={action.pluginId}
+                            icon={action.icon}
+                            className="mr-2 size-4"
+                          />
                           <span>{action.title}</span>
                         </DropdownMenuItem>
                       ))}
@@ -500,9 +536,7 @@ export const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
                     <X className="size-4" aria-hidden="true" />
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent side="top">
-                  {t('bulkActionToolbar.close-toolbar')}
-                </TooltipContent>
+                <TooltipContent side="top">{t('bulkActionToolbar.close-toolbar')}</TooltipContent>
               </Tooltip>
             </div>
           )}

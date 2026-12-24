@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Repository } from '../../../types';
 import { useVectorSearchActions, type VectorIndexDraft } from './useVectorSearchActions';
 import { useAppStore } from '../../../store/useAppStore';
+import { vectorIndexingJobController } from '../../../hooks/vectorIndexingJobController';
 
 const mocks = vi.hoisted(() => ({
   useAppStore: vi.fn(),
@@ -36,10 +37,14 @@ vi.mock('../../../services/vectorSearchService', () => ({
   indexAllRepos: mocks.indexAllRepos,
   needsReindex: mocks.needsReindex,
   // 与真实实现同构：分析过滤 → 增量 needsReindex → 按 id 首条去重
-  selectIndexableRepos: (repos: Repository[], options: { incremental?: boolean; formatVersion?: number; currentFormatVersion?: number } = {}) => {
+  selectIndexableRepos: (
+    repos: Repository[],
+    options: { incremental?: boolean; formatVersion?: number; currentFormatVersion?: number } = {},
+  ) => {
     let indexable = repos.filter((repo) => repo.analyzed_at && !repo.analysis_failed);
     if (options.incremental) {
-      const formatVersionChanged = (options.formatVersion ?? 1) < (options.currentFormatVersion ?? 3);
+      const formatVersionChanged =
+        (options.formatVersion ?? 1) < (options.currentFormatVersion ?? 3);
       indexable = indexable.filter((repo) => mocks.needsReindex(repo, formatVersionChanged));
     }
     const seen = new Set<number>();
@@ -58,7 +63,9 @@ vi.mock('../../../services/githubApi', () => ({
     setBackendAuthToken = vi.fn();
   },
 }));
-vi.mock('../../../utils/licenseFilter', () => ({ normalizeLicense: (value: string | null) => value }));
+vi.mock('../../../utils/licenseFilter', () => ({
+  normalizeLicense: (value: string | null) => value,
+}));
 
 const repository = {
   id: 1,
@@ -83,12 +90,24 @@ const draft: VectorIndexDraft = {
 };
 
 const createStoreState = () => ({
-  embeddingConfigs: [{
-    id: 'embedding', name: 'Embedding', apiType: 'openai' as const,
-    baseUrl: 'https://example.com/v1', apiKey: 'key', model: 'text-embedding-3-small', dimensions: 1536, isActive: true,
-  }],
+  embeddingConfigs: [
+    {
+      id: 'embedding',
+      name: 'Embedding',
+      apiType: 'openai' as const,
+      baseUrl: 'https://example.com/v1',
+      apiKey: 'key',
+      model: 'text-embedding-3-small',
+      dimensions: 1536,
+      isActive: true,
+    },
+  ],
   activeEmbeddingConfig: 'embedding',
-  vectorSearchConfig: { embeddingFormatVersion: 1, enabled: true, workerUrl: 'https://worker.example.com' },
+  vectorSearchConfig: {
+    embeddingFormatVersion: 1,
+    enabled: true,
+    workerUrl: 'https://worker.example.com',
+  },
   repositories: [repository],
   githubToken: null as string | null,
   setVectorSearchStatus: mocks.setVectorSearchStatus,
@@ -103,10 +122,10 @@ const mockUseAppStore = vi.mocked(useAppStore);
 describe('useVectorSearchActions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vectorIndexingJobController._resetForTests();
     storeState = createStoreState();
-    mockUseAppStore.mockImplementation(((selector?: (state: typeof storeState) => unknown) => (
-      selector ? selector(storeState) : storeState
-    )) as typeof useAppStore);
+    mockUseAppStore.mockImplementation(((selector?: (state: typeof storeState) => unknown) =>
+      selector ? selector(storeState) : storeState) as typeof useAppStore);
     Object.assign(mockUseAppStore, { getState: () => storeState });
     mocks.cleanup.mockResolvedValue(undefined);
     mocks.needsReindex.mockReset();
@@ -114,37 +133,63 @@ describe('useVectorSearchActions', () => {
   });
 
   it('keeps the embedding format migration pending when indexing has failed repositories', async () => {
-    mocks.indexAllRepos.mockResolvedValue({ indexed: 0, skipped: 0, errors: 1, indexedRepoIds: [] });
+    mocks.indexAllRepos.mockResolvedValue({
+      indexed: 0,
+      skipped: 0,
+      errors: 1,
+      indexedRepoIds: [],
+    });
     const { result } = renderHook(() => useVectorSearchActions());
 
-    await act(async () => { await result.current.rebuildIndex(draft); });
+    await act(async () => {
+      await result.current.rebuildIndex(draft);
+    });
 
     expect(mocks.setVectorSearchConfig).not.toHaveBeenCalled();
     expect(mocks.cleanup).not.toHaveBeenCalled();
-    expect(mocks.setVectorIndexingState).toHaveBeenLastCalledWith(expect.objectContaining({
-      isIndexing: false,
-      result: expect.objectContaining({ errors: 1 }),
-    }));
+    expect(mocks.setVectorIndexingState).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        isIndexing: false,
+        result: expect.objectContaining({ errors: 1 }),
+      }),
+    );
   });
 
   it('keeps the format migration pending when an existing legacy vector is excluded from indexing', async () => {
     storeState.repositories = [
       repository,
-      { ...repository, id: 2, analyzed_at: undefined, analysis_failed: true, vector_indexed_at: '2026-08-01T00:00:00.000Z' } as Repository,
+      {
+        ...repository,
+        id: 2,
+        analyzed_at: undefined,
+        analysis_failed: true,
+        vector_indexed_at: '2026-08-01T00:00:00.000Z',
+      } as Repository,
     ];
-    mocks.indexAllRepos.mockResolvedValue({ indexed: 1, skipped: 1, errors: 0, indexedRepoIds: [1] });
+    mocks.indexAllRepos.mockResolvedValue({
+      indexed: 1,
+      skipped: 1,
+      errors: 0,
+      indexedRepoIds: [1],
+    });
     const { result } = renderHook(() => useVectorSearchActions());
 
-    await act(async () => { await result.current.rebuildIndex(draft); });
-    await act(async () => { await result.current.rebuildIndex(draft); });
+    await act(async () => {
+      await result.current.rebuildIndex(draft);
+    });
+    await act(async () => {
+      await result.current.rebuildIndex(draft);
+    });
 
     expect(mocks.setVectorSearchConfig).not.toHaveBeenCalled();
     expect(mocks.cleanup).toHaveBeenNthCalledWith(1, ['1', '2'], expect.any(AbortSignal));
     expect(mocks.cleanup).toHaveBeenNthCalledWith(2, ['1', '2'], expect.any(AbortSignal));
-    expect(mocks.updateRepositoriesMetadata).not.toHaveBeenCalledWith(expect.arrayContaining([
-      expect.objectContaining({ id: 2 }),
-    ]));
-    expect(mocks.setVectorSearchStatus).toHaveBeenLastCalledWith(expect.objectContaining({ vectorCount: 2 }));
+    expect(mocks.updateRepositoriesMetadata).not.toHaveBeenCalledWith(
+      expect.arrayContaining([expect.objectContaining({ id: 2 })]),
+    );
+    expect(mocks.setVectorSearchStatus).toHaveBeenLastCalledWith(
+      expect.objectContaining({ vectorCount: 2 }),
+    );
   });
 
   it('counts unindexed repositories among eligible ones (migration forces all eligible)', () => {
@@ -152,7 +197,12 @@ describe('useVectorSearchActions', () => {
       repository,
       { ...repository, id: 2 } as Repository,
       { ...repository, id: 3, analyzed_at: undefined } as Repository,
-      { ...repository, id: 4, analyzed_at: '2026-08-25T00:00:00.000Z', analysis_failed: true } as Repository,
+      {
+        ...repository,
+        id: 4,
+        analyzed_at: '2026-08-25T00:00:00.000Z',
+        analysis_failed: true,
+      } as Repository,
     ];
     // formatVersionChanged = true here (fixture embeddingFormatVersion 1 < 3):
     // eligible repos count regardless of per-repo predicate args.
@@ -187,54 +237,99 @@ describe('useVectorSearchActions', () => {
 
     expect(mocks.indexAllRepos).not.toHaveBeenCalled();
     expect(mocks.setVectorIndexingState).toHaveBeenCalledWith(
-      expect.objectContaining({ isIndexing: false, result: expect.objectContaining({ errors: 1 }) }),
+      expect.objectContaining({
+        isIndexing: false,
+        result: expect.objectContaining({ errors: 1 }),
+      }),
     );
   });
 
   it('saves confirmed index stamps when indexing is cancelled', async () => {
-    mocks.indexAllRepos.mockImplementation((_repos, _client, _worker, options: {
-      onRepoIndexed?: (id: number) => void;
-      signal: AbortSignal;
-    }) => new Promise((_resolve, reject) => {
-      options.onRepoIndexed?.(1);
-      options.signal.addEventListener('abort', () => reject(new Error('Aborted')));
-    }));
+    mocks.indexAllRepos.mockImplementation(
+      (
+        _repos,
+        _client,
+        _worker,
+        options: {
+          onRepoIndexed?: (id: number) => void;
+          signal: AbortSignal;
+        },
+      ) =>
+        new Promise((_resolve, reject) => {
+          options.onRepoIndexed?.(1);
+          options.signal.addEventListener('abort', () => reject(new Error('Aborted')));
+        }),
+    );
     const { result } = renderHook(() => useVectorSearchActions());
 
     let indexing!: Promise<void>;
-    act(() => { indexing = result.current.rebuildIndex(draft); });
+    act(() => {
+      indexing = result.current.rebuildIndex(draft);
+    });
     await waitFor(() => expect(mocks.indexAllRepos).toHaveBeenCalledTimes(1));
-    act(() => { result.current.abortIndexing(); });
-    await act(async () => { await indexing; });
+    act(() => {
+      result.current.abortIndexing();
+    });
+    await act(async () => {
+      await indexing;
+    });
 
     // 取消前已确认上传的仓库仍要写入标记，避免下次增量索引重复上传
     expect(mocks.updateRepositoriesMetadata).toHaveBeenCalledWith([
-      expect.objectContaining({ id: 1, patch: expect.objectContaining({ vector_indexed_at: expect.any(String) }) }),
+      expect.objectContaining({
+        id: 1,
+        patch: expect.objectContaining({ vector_indexed_at: expect.any(String) }),
+      }),
     ]);
   });
 
   it('treats an AbortError from cleanup as a cancelled index operation', async () => {
-    mocks.indexAllRepos.mockResolvedValue({ indexed: 1, skipped: 0, errors: 0, indexedRepoIds: [1] });
-    mocks.cleanup.mockImplementation((_ids: string[], signal: AbortSignal) => new Promise<void>((_, reject) => {
-      signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
-    }));
+    mocks.indexAllRepos.mockResolvedValue({
+      indexed: 1,
+      skipped: 0,
+      errors: 0,
+      indexedRepoIds: [1],
+    });
+    mocks.cleanup.mockImplementation(
+      (_ids: string[], signal: AbortSignal) =>
+        new Promise<void>((_, reject) => {
+          signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+        }),
+    );
     const { result } = renderHook(() => useVectorSearchActions());
 
     let indexing!: Promise<void>;
-    act(() => { indexing = result.current.rebuildIndex(draft); });
+    act(() => {
+      indexing = result.current.rebuildIndex(draft);
+    });
     await waitFor(() => expect(mocks.cleanup).toHaveBeenCalledTimes(1));
-    act(() => { result.current.abortIndexing(); });
-    await act(async () => { await indexing; });
+    act(() => {
+      result.current.abortIndexing();
+    });
+    await act(async () => {
+      await indexing;
+    });
 
-    expect(mocks.setVectorIndexingState).toHaveBeenLastCalledWith({ isIndexing: false, phase: null, result: null });
+    expect(mocks.setVectorIndexingState).toHaveBeenLastCalledWith({
+      isIndexing: false,
+      phase: null,
+      result: null,
+    });
     expect(mocks.setVectorSearchConfig).not.toHaveBeenCalled();
   });
 
   it('passes both readmeBatchFetcher and readmeFetcher to indexAllRepos when githubToken is configured', async () => {
     storeState.githubToken = 'ghp_test_token';
-    mocks.graphqlFetchRepositoryReadmes.mockResolvedValue(new Map([['owner/repository', '# Batch README']]));
+    mocks.graphqlFetchRepositoryReadmes.mockResolvedValue(
+      new Map([['owner/repository', '# Batch README']]),
+    );
     mocks.getRepositoryReadme.mockResolvedValue('# REST README');
-    mocks.indexAllRepos.mockResolvedValue({ indexed: 1, skipped: 0, errors: 0, indexedRepoIds: [1] });
+    mocks.indexAllRepos.mockResolvedValue({
+      indexed: 1,
+      skipped: 0,
+      errors: 0,
+      indexedRepoIds: [1],
+    });
 
     const { result } = renderHook(() => useVectorSearchActions());
     await act(async () => {
@@ -244,14 +339,19 @@ describe('useVectorSearchActions', () => {
     expect(mocks.indexAllRepos).toHaveBeenCalledTimes(1);
     const options = mocks.indexAllRepos.mock.calls[0][3] as {
       readmeFetcher?: (owner: string, repo: string, signal?: AbortSignal) => Promise<string>;
-      readmeBatchFetcher?: (fullNames: string[], signal?: AbortSignal) => Promise<Map<string, string>>;
+      readmeBatchFetcher?: (
+        fullNames: string[],
+        signal?: AbortSignal,
+      ) => Promise<Map<string, string>>;
     };
     expect(typeof options.readmeBatchFetcher).toBe('function');
     expect(typeof options.readmeFetcher).toBe('function');
 
     const batchResult = await options.readmeBatchFetcher!(['owner/repository']);
     expect(batchResult.get('owner/repository')).toBe('# Batch README');
-    expect(mocks.graphqlFetchRepositoryReadmes).toHaveBeenCalledWith(['owner/repository'], { signal: undefined });
+    expect(mocks.graphqlFetchRepositoryReadmes).toHaveBeenCalledWith(['owner/repository'], {
+      signal: undefined,
+    });
 
     const singleResult = await options.readmeFetcher!('owner', 'repository');
     expect(singleResult).toBe('# REST README');
@@ -294,7 +394,11 @@ describe('useVectorSearchActions', () => {
     });
 
     expect(probeResult).toEqual({ success: false, dimensions: 0, error: 'Invalid API key' });
-    expect(result.current.embeddingTestResult).toEqual({ success: false, dimensions: 0, error: 'Invalid API key' });
+    expect(result.current.embeddingTestResult).toEqual({
+      success: false,
+      dimensions: 0,
+      error: 'Invalid API key',
+    });
     expect(result.current.testingEmbedding).toBe(false);
   });
 
@@ -302,8 +406,18 @@ describe('useVectorSearchActions', () => {
     let resolveFirst!: (value: { success: boolean; dimensions: number }) => void;
     let resolveSecond!: (value: { success: boolean; dimensions: number }) => void;
     mocks.testEmbeddingConnection
-      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
-      .mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve; }));
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSecond = resolve;
+          }),
+      );
     const { result } = renderHook(() => useVectorSearchActions());
     const draft = {
       apiType: 'openai' as const,
@@ -341,7 +455,10 @@ describe('useVectorSearchActions', () => {
   it('drops an in-flight probe result after resetEmbeddingTest', async () => {
     let resolveProbe!: (value: { success: boolean; dimensions: number }) => void;
     mocks.testEmbeddingConnection.mockImplementationOnce(
-      () => new Promise((resolve) => { resolveProbe = resolve; }),
+      () =>
+        new Promise((resolve) => {
+          resolveProbe = resolve;
+        }),
     );
     const { result } = renderHook(() => useVectorSearchActions());
 
@@ -369,5 +486,166 @@ describe('useVectorSearchActions', () => {
     });
     expect(result.current.embeddingTestResult).toBeNull();
     expect(result.current.testingEmbedding).toBe(false);
+  });
+
+  it('aborts an in-flight indexing job from a remounted hook after settings unmount and flushes stamps', async () => {
+    mocks.indexAllRepos.mockImplementation(
+      (
+        _repos,
+        _client,
+        _worker,
+        options: {
+          onRepoIndexed?: (id: number) => void;
+          signal: AbortSignal;
+        },
+      ) =>
+        new Promise((_resolve, reject) => {
+          options.onRepoIndexed?.(1);
+          options.signal.addEventListener('abort', () =>
+            reject(new DOMException('Aborted', 'AbortError')),
+          );
+        }),
+    );
+
+    const firstMount = renderHook(() => useVectorSearchActions());
+    let indexing!: Promise<void>;
+    act(() => {
+      indexing = firstMount.result.current.rebuildIndex(draft);
+    });
+    await waitFor(() => expect(mocks.indexAllRepos).toHaveBeenCalledTimes(1));
+
+    // User navigates away from Vector Search settings -> unmounts first hook instance
+    firstMount.unmount();
+
+    // User returns (or FloatingOverlayDock calls abort) -> remounted hook aborts the singleton job
+    const secondMount = renderHook(() => useVectorSearchActions());
+    act(() => {
+      secondMount.result.current.abortIndexing();
+    });
+    await act(async () => {
+      await indexing;
+    });
+
+    expect(mocks.updateRepositoriesMetadata).toHaveBeenCalledWith([
+      expect.objectContaining({
+        id: 1,
+        patch: expect.objectContaining({ vector_indexed_at: expect.any(String) }),
+      }),
+    ]);
+    expect(mocks.setVectorIndexingState).toHaveBeenLastCalledWith({
+      isIndexing: false,
+      phase: null,
+      result: null,
+    });
+  });
+
+  it('ignores concurrent rebuildIndex or incrementalIndex calls while a job is already active', async () => {
+    let resolveJob!: (value: {
+      indexed: number;
+      skipped: number;
+      errors: number;
+      indexedRepoIds: number[];
+    }) => void;
+    mocks.indexAllRepos.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveJob = resolve;
+        }),
+    );
+
+    const { result } = renderHook(() => useVectorSearchActions());
+    let firstRun!: Promise<void>;
+    act(() => {
+      firstRun = result.current.rebuildIndex(draft);
+    });
+    await waitFor(() => expect(mocks.indexAllRepos).toHaveBeenCalledTimes(1));
+
+    // Second concurrent call is synchronously ignored by the singleton guard
+    await act(async () => {
+      await result.current.incrementalIndex(draft);
+      await result.current.rebuildIndex(draft);
+    });
+    expect(mocks.indexAllRepos).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveJob({ indexed: 1, skipped: 0, errors: 0, indexedRepoIds: [1] });
+      await firstRun;
+    });
+  });
+
+  it('silently aborts and resets indexing state on logout or account switch without letting stale callbacks write back', async () => {
+    let capturedOptions:
+      | {
+          onProgress?: (
+            phase: 'readme' | 'embedding' | 'uploading',
+            done: number,
+            total: number,
+          ) => void;
+          onRepoIndexed?: (id: number) => void;
+          signal: AbortSignal;
+        }
+      | undefined;
+    let resolveStale!: (value: {
+      indexed: number;
+      skipped: number;
+      errors: number;
+      indexedRepoIds: number[];
+    }) => void;
+
+    mocks.indexAllRepos.mockImplementation(
+      (
+        _repos,
+        _client,
+        _worker,
+        options: {
+          onProgress?: (
+            phase: 'readme' | 'embedding' | 'uploading',
+            done: number,
+            total: number,
+          ) => void;
+          onRepoIndexed?: (id: number) => void;
+          signal: AbortSignal;
+        },
+      ) => {
+        capturedOptions = options;
+        return new Promise((resolve) => {
+          resolveStale = resolve;
+        });
+      },
+    );
+
+    const { result } = renderHook(() => useVectorSearchActions());
+    let run!: Promise<void>;
+    act(() => {
+      run = result.current.rebuildIndex(draft);
+    });
+    await waitFor(() => expect(mocks.indexAllRepos).toHaveBeenCalledTimes(1));
+
+    act(() => {
+      vectorIndexingJobController.abortSilentlyAndReset();
+    });
+
+    expect(capturedOptions?.signal.aborted).toBe(true);
+    expect(mocks.setVectorIndexingState).toHaveBeenLastCalledWith({
+      isIndexing: false,
+      phase: null,
+      phaseDone: 0,
+      phaseTotal: 0,
+      result: null,
+    });
+
+    mocks.setVectorIndexingState.mockClear();
+    mocks.updateRepositoriesMetadata.mockClear();
+
+    // Late progress/resolve from stale run must be ignored
+    await act(async () => {
+      capturedOptions?.onProgress?.('embedding', 1, 1);
+      capturedOptions?.onRepoIndexed?.(1);
+      resolveStale({ indexed: 1, skipped: 0, errors: 0, indexedRepoIds: [1] });
+      await run;
+    });
+
+    expect(mocks.setVectorIndexingState).not.toHaveBeenCalled();
+    expect(mocks.updateRepositoriesMetadata).not.toHaveBeenCalled();
   });
 });

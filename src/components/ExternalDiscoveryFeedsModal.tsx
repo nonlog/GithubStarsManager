@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { highlightCode, highlightCodeSync } from '../lib/highlightCore';
-import { Check, Copy, Trash2 } from 'lucide-react';
+import { Check, ChevronRight, Copy, Trash2 } from 'lucide-react';
 import type { AppLanguage } from '../i18n/languages';
 import { discoveryChannelName } from '../i18n/discoveryNames';
 import type { DiscoveryChannel, DiscoveryChannelId, ExternalFeedKind } from '../types';
@@ -30,9 +30,9 @@ export function detectFeedKindFromUrl(rawUrl: string): ExternalFeedKind {
       return 'json';
     }
     if (
-      /\.(xml|rss|atom)$/.test(pathname)
-      || /(^|\/)(rss|atom|feed)(\/|$)/.test(pathname)
-      || /(format|type)=(rss|atom|xml)/.test(search)
+      /\.(xml|rss|atom)$/.test(pathname) ||
+      /(^|\/)(rss|atom|feed)(\/|$)/.test(pathname) ||
+      /(format|type)=(rss|atom|xml)/.test(search)
     ) {
       return 'rss';
     }
@@ -42,7 +42,10 @@ export function detectFeedKindFromUrl(rawUrl: string): ExternalFeedKind {
     if (withoutQueryOrHash.endsWith('.json')) {
       return 'json';
     }
-    if (/\.(xml|rss|atom)(\?|#|$)/.test(trimmed) || /(^|\/)(rss|atom|feed)(\/|\?|#|$)/.test(trimmed)) {
+    if (
+      /\.(xml|rss|atom)(\?|#|$)/.test(trimmed) ||
+      /(^|\/)(rss|atom|feed)(\/|\?|#|$)/.test(trimmed)
+    ) {
       return 'rss';
     }
     return 'json';
@@ -75,8 +78,10 @@ export function ExternalDiscoveryFeedsModal({
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [feedKindSelection, setFeedKindSelection] = useState<FeedKindSelection>(mode ?? 'auto');
+  const [showJsonExample, setShowJsonExample] = useState(false);
   const [copied, setCopied] = useState(false);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const jsonExampleId = useId();
 
   const isUnifiedMode = !mode;
   const effectiveKind: ExternalFeedKind = useMemo(() => {
@@ -95,16 +100,17 @@ export function ExternalDiscoveryFeedsModal({
     [channels],
   );
   const feeds = useMemo(
-    () => channels.filter((channel) => {
-      if (!channel.sourceUrl) return false;
-      if (!mode) return true;
-      return (channel.sourceKind ?? 'json') === mode;
-    }),
+    () =>
+      channels.filter((channel) => {
+        if (!channel.sourceUrl) return false;
+        if (!mode) return true;
+        return (channel.sourceKind ?? 'json') === mode;
+      }),
     [channels, mode],
   );
 
-  const [highlightedExample, setHighlightedExample] = useState<string | null>(
-    () => (effectiveKind === 'json' ? highlightCodeSync(FEED_EXAMPLE_JSON, 'json')?.html ?? null : null),
+  const [highlightedExample, setHighlightedExample] = useState<string | null>(() =>
+    effectiveKind === 'json' ? (highlightCodeSync(FEED_EXAMPLE_JSON, 'json')?.html ?? null) : null,
   );
 
   useEffect(() => {
@@ -112,6 +118,8 @@ export function ExternalDiscoveryFeedsModal({
       setName('');
       setUrl('');
       setFeedKindSelection(mode ?? 'auto');
+      setShowJsonExample(false);
+      setCopied(false);
       clearError();
     }
   }, [clearError, isOpen, mode]);
@@ -136,9 +144,12 @@ export function ExternalDiscoveryFeedsModal({
     };
   }, [isOpen, effectiveKind]);
 
-  useEffect(() => () => {
-    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
-  }, []);
+  useEffect(
+    () => () => {
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    },
+    [],
+  );
 
   const handleAdd = async () => {
     if (await add(name, url, effectiveKind)) {
@@ -156,20 +167,21 @@ export function ExternalDiscoveryFeedsModal({
   };
 
   const handleRemove = (feed: DiscoveryChannel) => {
-    const unfilteredChannels = Array.isArray(storeDiscoveryChannels) ? storeDiscoveryChannels : channels;
+    const unfilteredChannels = Array.isArray(storeDiscoveryChannels)
+      ? storeDiscoveryChannels
+      : channels;
     const originalIndex = unfilteredChannels.findIndex((channel) => channel.id === feed.id);
     remove(feed.id);
-    dialog?.toastUndo(
-      t('externalFeeds.removed', { name: feed.name }),
-      () => {
-        restore(feed, originalIndex >= 0 ? originalIndex : undefined);
-      },
-    );
+    dialog?.toastUndo(t('externalFeeds.removed', { name: feed.name }), () => {
+      restore(feed, originalIndex >= 0 ? originalIndex : undefined);
+    });
   };
 
   const modalTitle = isUnifiedMode
     ? t('externalFeeds.manage-sources')
-    : (mode === 'rss' ? t('externalFeeds.manageRss') : t('externalFeeds.manage'));
+    : mode === 'rss'
+      ? t('externalFeeds.manageRss')
+      : t('externalFeeds.manage');
 
   return (
     <Modal
@@ -182,12 +194,7 @@ export function ExternalDiscoveryFeedsModal({
       scrollable
       footer={({ requestClose }) => (
         <div className="flex justify-end">
-          <Button
-            type="button"
-            variant="primary"
-            onClick={requestClose}
-            disabled={isChecking}
-          >
+          <Button type="button" variant="secondary" onClick={requestClose} disabled={isChecking}>
             {t('externalFeeds.close')}
           </Button>
         </div>
@@ -283,23 +290,59 @@ export function ExternalDiscoveryFeedsModal({
               {effectiveKind === 'rss' ? t('externalFeeds.rssFormat') : t('externalFeeds.format')}
             </p>
             {effectiveKind === 'json' && (
-              <div className="relative rounded-md border border-subtle bg-sunken">
-                <pre className="overflow-x-auto p-3 pr-11 font-mono text-mono-ui leading-relaxed text-foreground">
-                  <code dangerouslySetInnerHTML={highlightedExample ? { __html: highlightedExample } : undefined}>
-                    {highlightedExample ? undefined : FEED_EXAMPLE_JSON}
-                  </code>
-                </pre>
-                <Button
+              <div className="space-y-2">
+                <button
                   type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  className="absolute right-1.5 top-1.5 text-tertiary hover:text-foreground"
-                  aria-label={t('externalFeeds.copy')}
-                  title={t('externalFeeds.copy')}
-                  onClick={() => { void handleCopyExample(); }}
+                  aria-expanded={showJsonExample}
+                  aria-controls={showJsonExample ? jsonExampleId : undefined}
+                  onClick={() => setShowJsonExample((prev) => !prev)}
+                  className="flex w-full cursor-pointer items-center gap-2 rounded-md border border-subtle bg-sunken/60 px-3 py-2 text-left text-label-sm font-medium text-secondary transition-colors hover:bg-fill-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                 >
-                  {copied ? <Check className="size-3.5 text-status-green" /> : <Copy className="size-3.5" />}
-                </Button>
+                  <ChevronRight
+                    aria-hidden="true"
+                    className={`size-3.5 shrink-0 text-tertiary transition-transform duration-150 ${
+                      showJsonExample ? 'rotate-90' : ''
+                    }`}
+                  />
+                  <span>
+                    {showJsonExample
+                      ? t('externalFeeds.hide-json-example')
+                      : t('externalFeeds.view-json-example')}
+                  </span>
+                </button>
+                {showJsonExample && (
+                  <div
+                    id={jsonExampleId}
+                    className="relative rounded-md border border-subtle bg-sunken"
+                  >
+                    <pre className="overflow-x-auto p-3 pr-11 font-mono text-mono-ui leading-relaxed text-foreground">
+                      <code
+                        dangerouslySetInnerHTML={
+                          highlightedExample ? { __html: highlightedExample } : undefined
+                        }
+                      >
+                        {highlightedExample ? undefined : FEED_EXAMPLE_JSON}
+                      </code>
+                    </pre>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="absolute right-1.5 top-1.5 text-tertiary hover:text-foreground"
+                      aria-label={t('externalFeeds.copy')}
+                      title={t('externalFeeds.copy')}
+                      onClick={() => {
+                        void handleCopyExample();
+                      }}
+                    >
+                      {copied ? (
+                        <Check className="size-3.5 text-status-green" />
+                      ) : (
+                        <Copy className="size-3.5" />
+                      )}
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
             <p className="text-label-sm text-tertiary">{t('externalFeeds.cors-note')}</p>
@@ -308,33 +351,52 @@ export function ExternalDiscoveryFeedsModal({
             <Input
               aria-label={t('externalFeeds.name')}
               value={name}
-              onChange={(event) => { setName(event.target.value); clearError(); }}
+              onChange={(event) => {
+                setName(event.target.value);
+                clearError();
+              }}
               placeholder={t('externalFeeds.name')}
               maxLength={60}
             />
             <Input
               aria-label={t('externalFeeds.url')}
               value={url}
-              onChange={(event) => { setUrl(event.target.value); clearError(); }}
-              placeholder={effectiveKind === 'rss' ? 'https://example.com/feed.xml' : 'https://example.com/github-repos.json'}
+              onChange={(event) => {
+                setUrl(event.target.value);
+                clearError();
+              }}
+              placeholder={
+                effectiveKind === 'rss'
+                  ? 'https://example.com/feed.xml'
+                  : 'https://example.com/github-repos.json'
+              }
               type="url"
             />
             <Button
               type="button"
               variant="primary"
-              onClick={() => { void handleAdd(); }}
+              onClick={() => {
+                void handleAdd();
+              }}
               disabled={isChecking || !name.trim() || !url.trim()}
             >
               {isChecking ? t('externalFeeds.checking') : t('externalFeeds.add')}
             </Button>
-            {error && <p role="alert" className="text-label-sm text-destructive">{error}</p>}
+            {error && (
+              <p role="alert" className="text-label-sm text-destructive">
+                {error}
+              </p>
+            )}
           </div>
           {feeds.length > 0 && (
             <ul className="border-t border-subtle pt-3 divide-y divide-subtle">
               {feeds.map((feed) => {
                 const kindLabel = (feed.sourceKind ?? 'json') === 'rss' ? 'RSS' : 'JSON'; // i18n-allow-literal
                 return (
-                  <li key={feed.id} className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0">
+                  <li
+                    key={feed.id}
+                    className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
+                  >
                     <div className="min-w-0 text-label">
                       <div className="flex items-center gap-1.5">
                         <p className="truncate font-medium text-foreground">{feed.name}</p>
@@ -342,7 +404,9 @@ export function ExternalDiscoveryFeedsModal({
                           {kindLabel}
                         </span>
                       </div>
-                      <p className="truncate text-label-sm text-tertiary font-mono">{feed.sourceUrl}</p>
+                      <p className="truncate text-label-sm text-tertiary font-mono">
+                        {feed.sourceUrl}
+                      </p>
                     </div>
                     <Button
                       type="button"

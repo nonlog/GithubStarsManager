@@ -2,9 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { LoaderCircle, Pencil, Plus, Trash2 } from 'lucide-react';
 import { TranslateFn } from '../../i18n/useT';
 import { useDialog } from '../../hooks/useDialog';
+import { useFormValidation } from '../../hooks/useFormValidation';
 import { pluginMarketplaceService } from '../../services/pluginMarketplaceService';
 import type { MarketplaceSourceEntry, MarketplaceState } from '../../plugins/types';
 import { Button } from '../ui/button';
+import { FormField } from '../ui/form-field';
 import { Input } from '../ui/input';
 import { Modal } from '../Modal';
 import { SettingsCard, SettingsDivider } from './SettingsPrimitives';
@@ -31,59 +33,81 @@ const GITHUB_URL_PATTERN = /^https:\/\/github\.com\/[^\s/]+\/[^\s/]+(?:\/[^\s]+)
 /**
  * 插件源管理弹窗：源是 GitHub 仓库目录，增删改后主进程会立即重新遍历。
  */
-export const PluginSourcesDialog: React.FC<PluginSourcesDialogProps> = ({ isOpen, onClose, t, entries, onChanged }) => {
+export const PluginSourcesDialog: React.FC<PluginSourcesDialogProps> = ({
+  isOpen,
+  onClose,
+  t,
+  entries,
+  onChanged,
+}) => {
   const { confirm, toast } = useDialog();
   const [editing, setEditing] = useState<EditingSource | null>(null);
   const [busy, setBusy] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
+  const validation = useFormValidation<'url'>();
+  const { clearAllErrors } = validation;
 
   useEffect(() => {
     if (!isOpen) {
       setEditing(null);
-      setFormError(null);
+      clearAllErrors();
     }
-  }, [isOpen]);
+  }, [clearAllErrors, isOpen]);
+
+  const hasUnsavedChanges = (() => {
+    if (!editing) return false;
+    if (editing.id === null) {
+      return editing.url.trim().length > 0 || editing.name.trim().length > 0;
+    }
+    const original = entries.find((entry) => entry.source.id === editing.id);
+    if (!original) return editing.url.trim().length > 0 || editing.name.trim().length > 0;
+    return editing.url !== original.source.url || editing.name !== (original.source.name ?? '');
+  })();
 
   const startAdd = () => {
-    setFormError(null);
+    clearAllErrors();
     setEditing({ id: null, url: '', name: '' });
   };
 
   const startEdit = (entry: MarketplaceSourceEntry) => {
-    setFormError(null);
+    clearAllErrors();
     setEditing({ id: entry.source.id, url: entry.source.url, name: entry.source.name ?? '' });
   };
 
   const submit = async () => {
     if (!editing) return;
     const url = editing.url.trim();
-    if (!GITHUB_URL_PATTERN.test(url)) {
-      setFormError(t('pluginSettingsPanel.sources-url-invalid'));
+    if (!url || !GITHUB_URL_PATTERN.test(url)) {
+      validation.setFieldError('url', t('pluginSettingsPanel.sources-url-invalid'));
       return;
     }
     setBusy(true);
-    setFormError(null);
+    clearAllErrors();
     try {
       const name = editing.name.trim();
       const result = editing.id
         ? await pluginMarketplaceService.updateSource({
-          id: editing.id,
-          url,
-          ...(name ? { name } : { name: '' }),
-        })
+            id: editing.id,
+            url,
+            ...(name ? { name } : { name: '' }),
+          })
         : await pluginMarketplaceService.addSource({
-          url,
-          ...(name ? { name } : {}),
-        });
+            url,
+            ...(name ? { name } : {}),
+          });
       if (!result.success) {
-        setFormError(result.error.message);
+        validation.setFieldError('url', result.error.message);
         return;
       }
       onChanged(result.state);
       setEditing(null);
       toast(t('pluginSettingsPanel.sources-saved'), 'success');
     } catch (error) {
-      setFormError(error instanceof Error ? error.message : t('pluginSettingsPanel.marketplace-install-failed'));
+      validation.setFieldError(
+        'url',
+        error instanceof Error
+          ? error.message
+          : t('pluginSettingsPanel.marketplace-install-failed'),
+      );
     } finally {
       setBusy(false);
     }
@@ -107,7 +131,12 @@ export const PluginSourcesDialog: React.FC<PluginSourcesDialogProps> = ({ isOpen
         toast(result.error.message, 'error');
       }
     } catch (error) {
-      toast(error instanceof Error ? error.message : t('pluginSettingsPanel.marketplace-install-failed'), 'error');
+      toast(
+        error instanceof Error
+          ? error.message
+          : t('pluginSettingsPanel.marketplace-install-failed'),
+        'error',
+      );
     } finally {
       setBusy(false);
     }
@@ -120,12 +149,20 @@ export const PluginSourcesDialog: React.FC<PluginSourcesDialogProps> = ({ isOpen
       title={t('pluginSettingsPanel.sources-title')}
       maxWidth="max-w-2xl"
       scrollable
+      hasUnsavedChanges={hasUnsavedChanges}
     >
       <p className="text-label text-secondary">{t('pluginSettingsPanel.sources-description')}</p>
 
       {editing === null ? (
         <div className="mt-3.5">
-          <Button type="button" variant="primary" size="sm" onClick={startAdd} disabled={busy} data-testid="plugin-sources-add">
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            onClick={startAdd}
+            disabled={busy}
+            data-testid="plugin-sources-add"
+          >
             <Plus className="size-3.5" />
             <span>{t('pluginSettingsPanel.sources-add')}</span>
           </Button>
@@ -137,13 +174,17 @@ export const PluginSourcesDialog: React.FC<PluginSourcesDialogProps> = ({ isOpen
           <form
             className="space-y-3"
             data-testid="plugin-sources-form"
+            noValidate
             onSubmit={(event) => {
               event.preventDefault();
               void submit();
             }}
           >
             <div>
-              <label htmlFor="plugin-source-name" className="mb-1.5 block text-label font-medium text-foreground">
+              <label
+                htmlFor="plugin-source-name"
+                className="mb-1.5 block text-label font-medium text-foreground"
+              >
                 {t('pluginSettingsPanel.sources-name')}
               </label>
               <Input
@@ -154,24 +195,39 @@ export const PluginSourcesDialog: React.FC<PluginSourcesDialogProps> = ({ isOpen
                 maxLength={200}
               />
             </div>
-            <div>
-              <label htmlFor="plugin-source-url" className="mb-1.5 block text-label font-medium text-foreground">
-                {t('pluginSettingsPanel.sources-url')}
-              </label>
-              <Input
-                id="plugin-source-url"
-                value={editing.url}
-                onChange={(event) => setEditing({ ...editing, url: event.target.value })}
-                placeholder={t('pluginSettingsPanel.sources-url-placeholder')}
-                className="font-mono text-mono-ui"
-                maxLength={2048}
-                required
-              />
-              <p className="mt-1.5 text-label-sm text-secondary">{t('pluginSettingsPanel.sources-url-hint')}</p>
-            </div>
-            {formError && <p className="text-label-sm text-destructive" data-testid="plugin-sources-form-error">{formError}</p>}
+            <FormField
+              id="plugin-source-url"
+              label={t('pluginSettingsPanel.sources-url')}
+              required
+              hint={t('pluginSettingsPanel.sources-url-hint')}
+              error={validation.errors.url}
+            >
+              {(fieldProps) => (
+                <Input
+                  {...fieldProps}
+                  ref={validation.registerField('url')}
+                  value={editing.url}
+                  onChange={(event) => {
+                    validation.clearError('url');
+                    setEditing({ ...editing, url: event.target.value });
+                  }}
+                  placeholder={t('pluginSettingsPanel.sources-url-placeholder')}
+                  className="font-mono text-mono-ui"
+                  maxLength={2048}
+                />
+              )}
+            </FormField>
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => setEditing(null)} disabled={busy}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  clearAllErrors();
+                  setEditing(null);
+                }}
+                disabled={busy}
+              >
                 {t('pluginSettingsPanel.cancel')}
               </Button>
               <Button type="submit" variant="primary" size="sm" disabled={busy}>
@@ -198,8 +254,12 @@ export const PluginSourcesDialog: React.FC<PluginSourcesDialogProps> = ({ isOpen
                   data-testid={`plugin-source-${entry.source.id}`}
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-label font-medium text-foreground">{entry.source.name ?? entry.source.url}</p>
-                    <p className="truncate font-mono text-mono-ui text-secondary">{entry.source.url}</p>
+                    <p className="truncate text-label font-medium text-foreground">
+                      {entry.source.name ?? entry.source.url}
+                    </p>
+                    <p className="truncate font-mono text-mono-ui text-secondary">
+                      {entry.source.url}
+                    </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
                     <Button
@@ -207,7 +267,9 @@ export const PluginSourcesDialog: React.FC<PluginSourcesDialogProps> = ({ isOpen
                       variant="ghost"
                       size="icon-sm"
                       disabled={busy}
-                      aria-label={t('pluginSettingsPanel.sources-edit-source-v1', { v1: entry.source.name ?? entry.source.url })}
+                      aria-label={t('pluginSettingsPanel.sources-edit-source-v1', {
+                        v1: entry.source.name ?? entry.source.url,
+                      })}
                       onClick={() => startEdit(entry)}
                     >
                       <Pencil className="size-3.5 text-secondary" />
@@ -217,7 +279,9 @@ export const PluginSourcesDialog: React.FC<PluginSourcesDialogProps> = ({ isOpen
                       variant="ghost"
                       size="icon-sm"
                       disabled={busy}
-                      aria-label={t('pluginSettingsPanel.sources-remove-source-v1', { v1: entry.source.name ?? entry.source.url })}
+                      aria-label={t('pluginSettingsPanel.sources-remove-source-v1', {
+                        v1: entry.source.name ?? entry.source.url,
+                      })}
                       onClick={() => void remove(entry)}
                       className="text-destructive hover:bg-destructive-tint hover:text-destructive"
                     >
