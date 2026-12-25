@@ -5,6 +5,7 @@
     "conversations-across-repositories-select-one-to": "Résumez les sessions de questions-réponses dans chaque entrepôt et cliquez pour entrer dans l'entrepôt correspondant pour continuer la conversation.",
     "search-title-or-repository": "Rechercher un titre ou un nom de référentiel",
     "search-chat-history": "Rechercher dans l'historique des questions et réponses",
+    "clear-search": "Effacer la recherche",
     "chat-history-list": "Liste de l'historique des questions et réponses",
     "loading-history": "Chargement de l'historique…",
     "retry": "Essayer à nouveau",
@@ -32,6 +33,7 @@
     "history-for-this-repository": "Sessions historiques pour l'entrepôt actuel",
     "search-this-repository": "Boîte de dialogue de recherche pour le référentiel actuel",
     "search-repository-chat-history": "Rechercher des sessions historiques pour le référentiel actuel",
+    "clear-search": "Effacer la recherche",
     "there-are-no-saved-conversations-for-this-reposi": "Ce référentiel n'a pas encore de conversations enregistrées.",
     "no-matching-conversations-found": "Aucune session correspondante.",
     "delete-conversation-v1": "Supprimer la session : {{v1}}",
@@ -182,5 +184,10 @@
     "unverified-heading": "## Informations non vérifiées ou manquantes",
     "unverified-note": "Les paragraphes suivants ne peuvent pas être vérifiés élément par élément auprès de sources précises, veuillez donc les accepter avec prudence :",
     "evidence-insufficient-default-reason": "Impossible de confirmer les réponses complètes dans le cadre du budget médico-légal."
+  },
+  "useTurnStatusAnnouncement": {
+    "answer-complete": "Réponse terminée.",
+    "answer-generation-failed": "Échec de la génération de la réponse.",
+    "generation-stopped": "Génération arrêtée."
   }
 }
