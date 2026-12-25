@@ -28,6 +28,14 @@ import {
   Ellipsis,
   LayoutGrid,
   List,
+  Sparkles,
+  BookmarkPlus,
+  Undo2,
+  ClipboardCheck,
+  Eye,
+  EyeOff,
+  ChevronUp,
+  Save,
 } from 'lucide-react';
 import type { MobileRepositoryAnalysisActions } from './RepositoryList';
 import { useIsMobile } from '../hooks/useIsMobile';
@@ -42,6 +50,18 @@ import {
   cancelActiveAiSearch,
   cancelActiveStarSync,
 } from '../features/repositories/hooks/useSearchActions';
+import { useAiBatchReview } from '../features/repositories/hooks/useAiBatchReview';
+import {
+  createSmartViewRecord,
+  isSmartViewModified,
+  SMART_VIEW_ICONS,
+} from '../features/repositories/application/smartViews';
+import {
+  COMMAND_PALETTE_TRIGGER_AI_EVENT,
+  COMMAND_PALETTE_TRIGGER_SYNC_EVENT,
+} from '../features/command-palette/hooks/useGlobalCommandPalette';
+import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
+import { SmartViewIcon } from './SmartViewIcon';
 import { AISetupIndicatorDot, AISetupPopover } from './AISetupPopover';
 import { useAIConfigStatus } from '../hooks/useAIConfigStatus';
 import { useDialog } from '../hooks/useDialog';
@@ -301,6 +321,13 @@ export const RepositoriesHeaderActions: React.FC<RepositoriesHeaderActionsProps>
   );
   const { confirm } = useDialog();
   const { syncStars } = useSearchActions();
+  const {
+    drafts: aiBatchDrafts,
+    hasUndoAvailable: canUndoAiBatch,
+    setOpen: setAiBatchReviewOpen,
+    undoLatestBatch: undoLastAiBatchCommit,
+  } = useAiBatchReview();
+  const openAiBatchReview = () => setAiBatchReviewOpen(true);
   const fallbackAIConfigStatus = useAIConfigStatus();
   const aiConfigStatus = analysisActions?.aiConfigStatus ?? fallbackAIConfigStatus;
 
@@ -424,6 +451,45 @@ export const RepositoriesHeaderActions: React.FC<RepositoriesHeaderActionsProps>
                       failedCount: analysisActions.failedCount,
                     })}
                   </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    disabled={analysisActions.isLoading || analysisActions.unanalyzedCount === 0}
+                    onSelect={() => analysisActions.onAnalyze(true, false, 'review')}
+                  >
+                    <ClipboardCheck className="mr-2 size-3.5" aria-hidden="true" />
+                    <span>
+                      {t('repositories:aiBatchReview.analyze-unanalyzed-review', {
+                        count: analysisActions.unanalyzedCount,
+                      })}
+                    </span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={analysisActions.isLoading || analysisActions.totalCount === 0}
+                    onSelect={() => analysisActions.onAnalyze(false, false, 'review')}
+                  >
+                    <ClipboardCheck className="mr-2 size-3.5" aria-hidden="true" />
+                    <span>
+                      {t('repositories:aiBatchReview.analyze-all-review', {
+                        count: analysisActions.totalCount,
+                      })}
+                    </span>
+                  </DropdownMenuItem>
+                  {aiBatchDrafts.length > 0 && (
+                    <DropdownMenuItem onSelect={openAiBatchReview}>
+                      <Sparkles className="mr-2 size-3.5 text-accent-text" aria-hidden="true" />
+                      <span>
+                        {t('repositories:aiBatchReview.open-pending-review', {
+                          count: aiBatchDrafts.length,
+                        })}
+                      </span>
+                    </DropdownMenuItem>
+                  )}
+                  {canUndoAiBatch && (
+                    <DropdownMenuItem onSelect={() => void undoLastAiBatchCommit()}>
+                      <Undo2 className="mr-2 size-3.5" aria-hidden="true" />
+                      <span>{t('repositories:aiBatchReview.undo-last-commit')}</span>
+                    </DropdownMenuItem>
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
             );
@@ -544,6 +610,14 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     embeddingConfigs,
     repositoryViewMode,
     setRepositoryViewMode,
+    selectedCategory,
+    smartViews,
+    activeSmartViewId,
+    addSmartView,
+    updateSmartView,
+    setActiveSmartViewId,
+    showSearchMatchReasons,
+    setShowSearchMatchReasons,
   } = useAppStore(
     useShallow((state) => ({
       searchFilters: state.searchFilters,
@@ -566,6 +640,14 @@ export const SearchBar: React.FC<SearchBarProps> = ({
       embeddingConfigs: state.embeddingConfigs,
       repositoryViewMode: state.repositoryViewMode ?? 'grid',
       setRepositoryViewMode: state.setRepositoryViewMode,
+      selectedCategory: state.selectedCategory,
+      smartViews: state.smartViews ?? [],
+      activeSmartViewId: state.activeSmartViewId ?? null,
+      addSmartView: state.addSmartView,
+      updateSmartView: state.updateSmartView,
+      setActiveSmartViewId: state.setActiveSmartViewId,
+      showSearchMatchReasons: state.showSearchMatchReasons ?? true,
+      setShowSearchMatchReasons: state.setShowSearchMatchReasons,
     })),
   );
 
@@ -577,19 +659,45 @@ export const SearchBar: React.FC<SearchBarProps> = ({
   );
   const canUseAiSearch = aiConfigStatus.isConfigured || hasValidVectorSearch;
 
-  const { confirm } = useDialog();
+  const { confirm, toast } = useDialog();
+  const [overviewCollapsed, setOverviewCollapsed] = useState(false);
+  const [saveViewOpen, setSaveViewOpen] = useState(false);
+  const [smartViewName, setSmartViewName] = useState('');
+  const [smartViewIcon, setSmartViewIcon] = useState<string>(SMART_VIEW_ICONS[0]);
   // 搜索动作（向量/关键词/AI 搜索、星标同步）由 hook 承担；
   // 两 ref 实体挂 hook、以 RefObject 暴露，View 的过滤 effect 原样读写。
   const {
     isSearching,
     searchPhase,
     searchOutcome,
+    searchExplanation,
     clearSearchOutcome,
     vectorScoreMapRef,
     skipNextTextSearchRef,
     aiSearch,
     syncStars,
   } = useSearchActions();
+
+  // Command palette action listeners live in SearchBar so both desktop and mobile work.
+  const syncStarsCommandRef = useRef(syncStars);
+  syncStarsCommandRef.current = syncStars;
+  const mobileAnalysisCommandRef = useRef(mobileAnalysisActions);
+  mobileAnalysisCommandRef.current = mobileAnalysisActions;
+
+  useEffect(() => {
+    const handleTriggerSync = () => {
+      void syncStarsCommandRef.current();
+    };
+    const handleTriggerAi = () => {
+      mobileAnalysisCommandRef.current?.onAnalyze(true);
+    };
+    window.addEventListener(COMMAND_PALETTE_TRIGGER_SYNC_EVENT, handleTriggerSync);
+    window.addEventListener(COMMAND_PALETTE_TRIGGER_AI_EVENT, handleTriggerAi);
+    return () => {
+      window.removeEventListener(COMMAND_PALETTE_TRIGGER_SYNC_EVENT, handleTriggerSync);
+      window.removeEventListener(COMMAND_PALETTE_TRIGGER_AI_EVENT, handleTriggerAi);
+    };
+  }, []);
 
   const [showFilters, setShowFilters] = useState(false);
   const [searchQuery, setSearchQuery] = useState(searchFilters.query);
@@ -805,6 +913,9 @@ export const SearchBar: React.FC<SearchBarProps> = ({
   const realTimeDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasRealTimeResultsRef = useRef(false);
   const hasFilteredResultsRef = useRef(false);
+  const pendingCommittedQueryRef = useRef<string | null>(null);
+  const forceOverrideAiRef = useRef(false);
+  const [searchCommitNonce, setSearchCommitNonce] = useState(0);
 
   const clearRealTimeDebounce = () => {
     if (realTimeDebounceTimerRef.current !== null) {
@@ -813,17 +924,24 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     }
   };
 
-  const resetOrPerformBasicFilter = () => {
+  const resetOrPerformBasicFilter = (forceEmptyQuery = false) => {
     const latestState =
       typeof useAppStore.getState === 'function' ? useAppStore.getState() : undefined;
-    const currentSearchFilters = latestState?.searchFilters ?? searchFilters;
+    const baseFilters = latestState?.searchFilters ?? searchFilters;
+    const currentSearchFilters = forceEmptyQuery ? { ...baseFilters, query: '' } : baseFilters;
     if (hasActiveSearchFilters(currentSearchFilters)) {
       hasRealTimeResultsRef.current = false;
       hasFilteredResultsRef.current = true;
-      performBasicFilter();
+      const filtered = applyRepoFilters(repositories, currentSearchFilters, {
+        releaseSubscriptions: latestState?.releaseSubscriptions ?? releaseSubscriptions,
+        releaseSourceSettings: latestState?.releaseSourceSettings ?? releaseSourceSettings,
+        allCategories,
+      });
+      setSearchResults(filtered);
       return;
     }
     const needsStoreReset =
+      forceEmptyQuery ||
       hasRealTimeResultsRef.current ||
       hasFilteredResultsRef.current ||
       (Array.isArray(latestState?.searchResults) && latestState.searchResults !== repositories);
@@ -837,8 +955,14 @@ export const SearchBar: React.FC<SearchBarProps> = ({
   useEffect(() => {
     clearRealTimeDebounce();
 
-    // Never overwrite displayed results while an AI search request is in flight
-    if (isSearching) {
+    const pendingQuery = pendingCommittedQueryRef.current;
+    const forceOverrideAi = forceOverrideAiRef.current;
+    pendingCommittedQueryRef.current = null;
+    forceOverrideAiRef.current = false;
+
+    // Never overwrite displayed results while an AI search request is in flight,
+    // except when the user explicitly cancelled it (clear or new text search commit).
+    if (isSearching && pendingQuery !== '' && !forceOverrideAi) {
       return;
     }
 
@@ -856,24 +980,22 @@ export const SearchBar: React.FC<SearchBarProps> = ({
       vectorScoreMapRef.current = null;
     }
 
-    if (isRealTimeSearch && searchQuery.trim() && !isComposing) {
-      vectorScoreMapRef.current = null;
-      const filtered = performBasicTextSearch(repositories, searchQuery);
-      hasRealTimeResultsRef.current = true;
-      hasFilteredResultsRef.current = true;
-      setSearchResults(applyFilters(filtered));
-      return;
-    }
+    const effectiveQuery =
+      pendingQuery !== null
+        ? pendingQuery
+        : isRealTimeSearch && searchQuery.trim() && !isComposing
+          ? searchQuery.trim()
+          : searchFilters.query;
 
-    if (!searchFilters.query) {
+    if (!effectiveQuery) {
       vectorScoreMapRef.current = null;
-      resetOrPerformBasicFilter();
+      resetOrPerformBasicFilter(pendingQuery === '');
       return;
     }
 
     if (
       vectorScoreMapRef.current &&
-      vectorScoreMapRef.current.query === searchFilters.query &&
+      vectorScoreMapRef.current.query === effectiveQuery &&
       vsEnabled
     ) {
       // Vector results exist for this exact query and vector search is enabled — re-apply filters and re-sort by score
@@ -888,11 +1010,11 @@ export const SearchBar: React.FC<SearchBarProps> = ({
       return;
     }
 
-    // Query changed or vector search disabled — clear stale ref and do text search
+    // Single source of truth for text search, filtering, and sorting
     vectorScoreMapRef.current = null;
-    const textResults = performBasicTextSearch(repositories, searchFilters.query);
-    const finalFiltered = applyFilters(textResults);
-    hasRealTimeResultsRef.current = false;
+    const textResults = performBasicTextSearch(repositories, effectiveQuery);
+    const finalFiltered = applyFilters(textResults, effectiveQuery);
+    hasRealTimeResultsRef.current = isRealTimeSearch;
     hasFilteredResultsRef.current = true;
     setSearchResults(finalFiltered);
     // Search helpers are intentionally kept as local closures; the explicit deps below
@@ -916,6 +1038,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     searchFilters.healthArchived,
     searchFilters.healthRecentActivity,
     searchFilters.healthHasLicense,
+    searchCommitNonce,
     repositories,
     releaseSubscriptions,
     releaseSourceSettings,
@@ -942,27 +1065,28 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     const trimmed = query.trim();
 
     if (!trimmed) {
-      resetOrPerformBasicFilter();
+      const latestQuery =
+        (typeof useAppStore.getState === 'function'
+          ? useAppStore.getState()?.searchFilters.query
+          : undefined) ?? searchFilters.query;
+      pendingCommittedQueryRef.current = '';
+      if (latestQuery) {
+        setSearchFilters({ query: '' });
+      }
+      setSearchCommitNonce((prev) => prev + 1);
       return;
     }
 
     skipNextTextSearchRef.current = false;
     vectorScoreMapRef.current = null;
     setIsAiSearchActive(false);
-
-    // Commit query to searchFilters so App's isActive, RepositoryList empty states,
-    // and RepositoryCard match highlighting stay synchronized with debounced typing.
-    setSearchFilters({ query: trimmed });
-
-    // Unified 12-field text search across name, full_name, description, AI summary,
-    // AI tags, custom tags, topics, language, categories, notes, and platforms.
-    const filtered = performBasicTextSearch(repositories, trimmed);
-
-    // Apply other filters
-    const finalFiltered = applyFilters(filtered);
     hasRealTimeResultsRef.current = true;
-    hasFilteredResultsRef.current = true;
-    setSearchResults(finalFiltered);
+    pendingCommittedQueryRef.current = trimmed;
+
+    // Commit query to searchFilters so the single search effect runs once and
+    // App's isActive, RepositoryList empty states, and RepositoryCard highlighting stay in sync.
+    setSearchFilters({ query: trimmed });
+    setSearchCommitNonce((prev) => prev + 1);
   };
 
   const latestRealTimeSearchRef = useRef(performRealTimeSearch);
@@ -987,18 +1111,17 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchQuery, isRealTimeSearch, isComposing]);
 
-  const performBasicFilter = () => {
-    const filtered = applyFilters(repositories);
-    setSearchResults(filtered);
-  };
-
   const performBasicTextSearch = (repos: typeof repositories, query: string) =>
     basicTextSearch(repos, query);
 
-  const applyFilters = (repos: typeof repositories) => {
+  const applyFilters = (repos: typeof repositories, queryOverride?: string) => {
     const latestState =
       typeof useAppStore.getState === 'function' ? useAppStore.getState() : undefined;
-    const currentSearchFilters = latestState?.searchFilters ?? searchFilters;
+    const baseSearchFilters = latestState?.searchFilters ?? searchFilters;
+    const currentSearchFilters =
+      queryOverride !== undefined
+        ? { ...baseSearchFilters, query: queryOverride }
+        : baseSearchFilters;
     const currentReleaseSubscriptions = latestState?.releaseSubscriptions ?? releaseSubscriptions;
     const currentReleaseSourceSettings =
       latestState?.releaseSourceSettings ?? releaseSourceSettings;
@@ -1059,13 +1182,11 @@ export const SearchBar: React.FC<SearchBarProps> = ({
       localStorage.setItem(scopedKey('github-stars-search-history'), JSON.stringify(newHistory));
     }
 
-    setSearchFilters({ query: trimmed });
-
-    const textResults = performBasicTextSearch(repositories, trimmed);
-    const finalFiltered = applyFilters(textResults);
     hasRealTimeResultsRef.current = false;
-    hasFilteredResultsRef.current = true;
-    setSearchResults(finalFiltered);
+    pendingCommittedQueryRef.current = trimmed;
+    forceOverrideAiRef.current = true;
+    setSearchFilters({ query: trimmed });
+    setSearchCommitNonce((prev) => prev + 1);
   };
 
   // View-UI 部分（实时搜索开关/历史/建议下拉与搜索历史 localStorage）留在 View，
@@ -1124,38 +1245,20 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     );
   };
 
-  const restoreResultsAfterQueryClear = () => {
-    const latestState =
-      typeof useAppStore.getState === 'function' ? useAppStore.getState() : undefined;
-    const nextFilters = { ...(latestState?.searchFilters ?? searchFilters), query: '' };
-    if (hasActiveSearchFilters(nextFilters)) {
-      hasRealTimeResultsRef.current = false;
-      hasFilteredResultsRef.current = true;
-      const filtered = applyRepoFilters(repositories, nextFilters, {
-        releaseSubscriptions: latestState?.releaseSubscriptions ?? releaseSubscriptions,
-        releaseSourceSettings: latestState?.releaseSourceSettings ?? releaseSourceSettings,
-        allCategories,
-      });
-      setSearchResults(filtered);
-    } else {
-      hasRealTimeResultsRef.current = false;
-      hasFilteredResultsRef.current = false;
-      setSearchResults(repositories);
-    }
-  };
-
   const handleClearSearch = () => {
     cancelActiveAiSearch();
     clearRealTimeDebounce();
     vectorScoreMapRef.current = null;
     skipNextTextSearchRef.current = false;
     previousStoredQueryRef.current = '';
+    pendingCommittedQueryRef.current = '';
+    forceOverrideAiRef.current = true;
     setSearchQuery('');
     setIsRealTimeSearch(false);
     setIsAiSearchActive(false);
     clearSearchOutcome();
     setSearchFilters({ query: '' });
-    restoreResultsAfterQueryClear();
+    setSearchCommitNonce((prev) => prev + 1);
   };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1172,11 +1275,13 @@ export const SearchBar: React.FC<SearchBarProps> = ({
       clearRealTimeDebounce();
       vectorScoreMapRef.current = null;
       skipNextTextSearchRef.current = false;
+      pendingCommittedQueryRef.current = '';
+      forceOverrideAiRef.current = true;
       if (searchFilters.query) {
         previousStoredQueryRef.current = '';
         setSearchFilters({ query: '' });
       }
-      restoreResultsAfterQueryClear();
+      setSearchCommitNonce((prev) => prev + 1);
     }
 
     // Keep real-time search armed whenever the input has searchable text.
@@ -1403,6 +1508,49 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     },
   });
 
+  const activeSmartView = useMemo(
+    () => smartViews.find((v) => v.id === activeSmartViewId) ?? null,
+    [smartViews, activeSmartViewId],
+  );
+  const canSaveSmartView = Boolean(
+    activeFiltersCount > 0 || searchFilters.query.trim() || selectedCategory !== 'all',
+  );
+  const activeSmartViewModified = Boolean(
+    activeSmartView && isSmartViewModified(activeSmartView, searchFilters, selectedCategory),
+  );
+
+  const handleCreateSmartView = () => {
+    const trimmed = smartViewName.trim();
+    if (!trimmed) return;
+    const created = createSmartViewRecord({
+      name: trimmed,
+      icon: smartViewIcon,
+      filters: searchFilters,
+      categoryId: selectedCategory,
+    });
+    addSmartView(created);
+    setActiveSmartViewId(created.id);
+    setSmartViewName('');
+    setSaveViewOpen(false);
+    toast(t('smartViews.saved-toast', { name: created.name }), 'success');
+  };
+
+  const handleUpdateActiveSmartView = () => {
+    if (!activeSmartView) return;
+    updateSmartView(activeSmartView.id, {
+      filters: {
+        ...searchFilters,
+        tags: [...searchFilters.tags],
+        languages: [...searchFilters.languages],
+        platforms: [...searchFilters.platforms],
+        licenses: [...(searchFilters.licenses ?? [])],
+      },
+      categoryId: selectedCategory,
+    });
+    setSaveViewOpen(false);
+    toast(t('smartViews.updated-toast', { name: activeSmartView.name }), 'success');
+  };
+
   const showSearchOutcomeBanner = Boolean(
     searchOutcome &&
     (searchOutcome.status === 'fallback' || searchOutcome.status === 'error') &&
@@ -1417,7 +1565,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     <div
       id="search-history-dropdown"
       ref={searchDropdownRef}
-      className="popover-styled motion-popover absolute left-0 right-0 top-full z-50 mt-1 max-h-60 overflow-y-auto p-1"
+      className="popover-styled motion-popover absolute left-0 right-0 top-full z-dropdown mt-1 max-h-60 overflow-y-auto p-1"
     >
       <div className="flex items-center justify-between border-b border-subtle px-2 py-1.5">
         <span id="search-history-listbox-label" className="text-label-sm font-medium text-tertiary">
@@ -1468,7 +1616,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     <div
       id="search-suggestions-dropdown"
       ref={searchDropdownRef}
-      className="popover-styled motion-popover absolute left-0 right-0 top-full z-50 mt-1 max-h-60 overflow-y-auto p-1"
+      className="popover-styled motion-popover absolute left-0 right-0 top-full z-dropdown mt-1 max-h-60 overflow-y-auto p-1"
     >
       <div className="border-b border-subtle px-2 py-1.5">
         <span
@@ -1514,7 +1662,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
   const mobileToolbar = isMobile && (
     <div className="flex flex-col gap-1.5" data-testid="mobile-repositories-toolbar">
       {/* Row 1: Category/Filters Drawer Trigger + Full-Width Search Input */}
-      <div className="relative z-40 flex items-center gap-2">
+      <div className="relative z-toolbar flex items-center gap-2">
         <Button
           type="button"
           variant="outline"
@@ -1852,7 +2000,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
         mobileToolbar
       ) : (
         <div
-          className="app-command-row relative z-40 flex flex-wrap items-center gap-2"
+          className="app-command-row relative z-toolbar flex flex-wrap items-center gap-2"
           data-testid="desktop-command-bar"
         >
           {/* Search Input + AI Search */}
@@ -2023,6 +2171,114 @@ export const SearchBar: React.FC<SearchBarProps> = ({
               </Button>
             )}
 
+            {canSaveSmartView && (
+              <Popover open={saveViewOpen} onOpenChange={setSaveViewOpen}>
+                <PopoverTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="md"
+                    className={`h-control rounded-md px-2.5 gap-1.5 ${
+                      activeSmartViewModified
+                        ? 'border-accent-solid/50 bg-accent-tint/60 text-accent-text hover:bg-accent-tint'
+                        : 'text-secondary hover:text-foreground'
+                    }`}
+                  >
+                    <BookmarkPlus className="size-3.5" aria-hidden="true" />
+                    <span>
+                      {activeSmartViewModified
+                        ? t('smartViews.update-or-save-view')
+                        : t('smartViews.save-as-view')}
+                    </span>
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="start" className="w-80 space-y-3 p-3.5">
+                  <div className="space-y-1">
+                    <p className="text-label font-semibold text-foreground">
+                      {t('smartViews.save-dialog-title')}
+                    </p>
+                    <p className="text-caption text-secondary">
+                      {t('smartViews.save-dialog-hint')}
+                    </p>
+                  </div>
+
+                  {activeSmartView && activeSmartViewModified && (
+                    <div className="flex items-center justify-between gap-2 rounded-md border border-subtle bg-sunken/70 px-2.5 py-2">
+                      <span className="truncate text-caption text-secondary">
+                        {t('smartViews.active-view-modified', { name: activeSmartView.name })}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={handleUpdateActiveSmartView}
+                        className="h-6 shrink-0 gap-1 px-2 text-caption"
+                      >
+                        <Save className="size-3" aria-hidden="true" />
+                        <span>{t('smartViews.update-current')}</span>
+                      </Button>
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <Input
+                      type="text"
+                      value={smartViewName}
+                      onChange={(e) => setSmartViewName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                          e.preventDefault();
+                          handleCreateSmartView();
+                        }
+                      }}
+                      placeholder={t('smartViews.name-placeholder')}
+                      aria-label={t('smartViews.name-placeholder')}
+                      maxLength={48}
+                      className="h-control text-label"
+                    />
+                    <div className="flex flex-wrap gap-1">
+                      {SMART_VIEW_ICONS.map((icon) => (
+                        <button
+                          key={icon}
+                          type="button"
+                          aria-label={icon}
+                          aria-pressed={smartViewIcon === icon}
+                          onClick={() => setSmartViewIcon(icon)}
+                          className={`inline-flex size-7 items-center justify-center rounded-sm transition-colors ${
+                            smartViewIcon === icon
+                              ? 'bg-accent-tint text-accent-text ring-1 ring-accent-solid'
+                              : 'bg-sunken text-secondary hover:bg-fill-hover hover:text-foreground'
+                          }`}
+                        >
+                          <SmartViewIcon icon={icon} className="size-3.5" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setSaveViewOpen(false)}
+                    >
+                      {t('smartViews.cancel')}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      disabled={!smartViewName.trim()}
+                      onClick={handleCreateSmartView}
+                    >
+                      {t('smartViews.save-new')}
+                    </Button>
+                  </div>
+                </PopoverContent>
+              </Popover>
+            )}
+
             <SortByDropdown
               value={searchFilters.sortBy}
               onChange={(value) => setSearchFilters({ sortBy: value })}
@@ -2131,6 +2387,68 @@ export const SearchBar: React.FC<SearchBarProps> = ({
                 title={repositoryT('repositoryList.list-view')}
               >
                 <List className="size-3.5" aria-hidden="true" />
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Structured AI Search Overview Explanation Bar */}
+      {searchExplanation?.overview && (
+        <div
+          data-testid="search-explanation-bar"
+          className="flex flex-col gap-1.5 rounded-md border border-accent-solid/25 bg-accent-tint/40 px-3 py-2 text-label-sm"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <Sparkles className="size-3.5 shrink-0 text-accent-text" aria-hidden="true" />
+              <span className="inline-flex h-5 shrink-0 items-center rounded-xs bg-accent-tint px-1.5 text-caption font-medium text-accent-text">
+                {searchExplanation.mode === 'vector'
+                  ? t('search:explanation.mode-vector')
+                  : searchExplanation.mode === 'ai'
+                    ? t('search:explanation.mode-ai')
+                    : t('search:explanation.mode-lexical')}
+              </span>
+              {!overviewCollapsed && (
+                <span className="truncate text-foreground">{searchExplanation.overview}</span>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowSearchMatchReasons(!showSearchMatchReasons)}
+                className="h-6 gap-1 rounded-sm px-2 text-caption text-secondary hover:text-foreground"
+              >
+                {showSearchMatchReasons ? (
+                  <EyeOff className="size-3" aria-hidden="true" />
+                ) : (
+                  <Eye className="size-3" aria-hidden="true" />
+                )}
+                <span>
+                  {showSearchMatchReasons
+                    ? t('search:explanation.hide-reasons')
+                    : t('search:explanation.show-reasons')}
+                </span>
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => setOverviewCollapsed((prev) => !prev)}
+                aria-label={
+                  overviewCollapsed
+                    ? t('search:explanation.expand')
+                    : t('search:explanation.collapse')
+                }
+                className="size-6 rounded-sm text-tertiary hover:text-foreground"
+              >
+                {overviewCollapsed ? (
+                  <ChevronDown className="size-3.5" aria-hidden="true" />
+                ) : (
+                  <ChevronUp className="size-3.5" aria-hidden="true" />
+                )}
               </Button>
             </div>
           </div>

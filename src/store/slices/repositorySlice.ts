@@ -43,6 +43,8 @@ const mergeMatchedRepository = (existing: Repository, repo: Repository): Reposit
   id: existing.id,
   // 保留自定义编辑的内容
   custom_description: existing.custom_description,
+  custom_alias: existing.custom_alias,
+  custom_notes: existing.custom_notes,
   custom_tags: existing.custom_tags,
   custom_category: existing.custom_category,
   category_locked: existing.category_locked,
@@ -168,11 +170,22 @@ export const createRepositorySlice: AppStoreSlice<
     | 'deleteRepository'
     | 'deleteRepositories'
     | 'setAnalyzingRepository'
+    | 'startSimilarView'
     | 'enterSimilarView'
+    | 'failSimilarView'
     | 'resetSimilarView'
     | 'exitSimilarView'
     | 'setSearchFilters'
     | 'setSearchResults'
+    | 'setSearchMatchReasons'
+    | 'setShowSearchMatchReasons'
+    | 'setAiBatchDrafts'
+    | 'setAiBatchReviewOpen'
+    | 'updateAiBatchDraft'
+    | 'toggleAllAiBatchDrafts'
+    | 'commitAiBatchReview'
+    | 'undoLastAiBatchReview'
+    | 'clearAiBatchUndoHistory'
   > & {
     starSyncProgress: StarSyncProgress | null;
     setStarSyncProgress: (progress: StarSyncProgress | null) => void;
@@ -858,27 +871,88 @@ export const createRepositorySlice: AppStoreSlice<
 
   // Similar repositories view actions
   /**
-   * 进入"查找相似仓库"视图：保存当前相似结果、锚点仓库，并快照进入前的
-   * searchResults/searchFilters 用于重置恢复（链式查找时保留首次快照）。
+   * 立即进入"查找相似仓库"加载态：展示横幅与骨架屏，并快照进入前的
+   * searchResults/searchFilters（链式查找或重试时保留首次快照）。
    */
-  enterSimilarView: (repos, anchor) =>
+  startSimilarView: (anchor, requestId) =>
     set((state) => ({
       similarView: {
         active: true,
+        status: 'loading',
+        requestId,
+        anchorRepo: anchor,
         anchorRepoFullName: anchor.full_name,
         anchorRepoName: anchor.name,
-        similarResults: repos,
-        // 链式查找时保留首次进入的快照，避免覆盖重置目标
+        similarResults: [],
+        error: null,
         originalSearchResults: state.similarView?.originalSearchResults ?? state.searchResults,
         originalSearchFilters: state.similarView?.originalSearchFilters ?? state.searchFilters,
       },
-      // 进入相似视图时清空搜索条件，但保留用户选择的排序。
       searchFilters: {
         ...initialSearchFilters,
         sortBy: state.searchFilters.sortBy,
         sortOrder: state.searchFilters.sortOrder,
       },
     })),
+  /**
+   * 进入"查找相似仓库"就绪态：保存当前相似结果、锚点仓库，并快照进入前的
+   * searchResults/searchFilters 用于重置恢复（链式查找时保留首次快照）。
+   * 若携带 requestId，则在视图已关闭或被新请求覆盖时安全忽略过期结果。
+   */
+  enterSimilarView: (repos, anchor, requestId) =>
+    set((state) => {
+      if (
+        requestId !== undefined &&
+        (!state.similarView?.active ||
+          (state.similarView.requestId !== undefined && state.similarView.requestId !== requestId))
+      ) {
+        return state;
+      }
+      return {
+        similarView: {
+          active: true,
+          status: 'ready',
+          requestId: requestId ?? state.similarView?.requestId,
+          anchorRepo: anchor,
+          anchorRepoFullName: anchor.full_name,
+          anchorRepoName: anchor.name,
+          similarResults: repos,
+          error: null,
+          // 链式查找时保留首次进入的快照，避免覆盖重置目标
+          originalSearchResults: state.similarView?.originalSearchResults ?? state.searchResults,
+          originalSearchFilters: state.similarView?.originalSearchFilters ?? state.searchFilters,
+        },
+        // 进入相似视图时清空搜索条件，但保留用户选择的排序。
+        searchFilters: {
+          ...initialSearchFilters,
+          sortBy: state.searchFilters.sortBy,
+          sortOrder: state.searchFilters.sortOrder,
+        },
+      };
+    }),
+  /**
+   * 将当前"查找相似仓库"视图切换为失败态并记录错误信息，供用户重试或重置；
+   * 若携带 requestId 且视图已关闭或被新请求覆盖，则安全忽略。
+   */
+  failSimilarView: (error, requestId) =>
+    set((state) => {
+      if (!state.similarView?.active) return state;
+      if (
+        requestId !== undefined &&
+        state.similarView.requestId !== undefined &&
+        state.similarView.requestId !== requestId
+      ) {
+        return state;
+      }
+      return {
+        similarView: {
+          ...state.similarView,
+          status: 'error',
+          similarResults: [],
+          error,
+        },
+      };
+    }),
   /**
    * 重置相似视图：恢复进入前的搜索结果与条件（回到"查找相似之前"的状态）。
    */
@@ -913,4 +987,87 @@ export const createRepositorySlice: AppStoreSlice<
       return { searchFilters: newFilters };
     }),
   setSearchResults: (searchResults) => set({ searchResults }),
+  setSearchMatchReasons: (searchMatchReasons) => set({ searchMatchReasons }),
+  setShowSearchMatchReasons: (showSearchMatchReasons) => set({ showSearchMatchReasons }),
+
+  // Batch AI review & undo actions (runtime-only, max 3 undo batches)
+  setAiBatchDrafts: (aiBatchDrafts) => set({ aiBatchDrafts }),
+  setAiBatchReviewOpen: (aiBatchReviewOpen) => set({ aiBatchReviewOpen }),
+  updateAiBatchDraft: (repoId, updates) =>
+    set((state) => ({
+      aiBatchDrafts: state.aiBatchDrafts.map((item) =>
+        item.repoId === repoId
+          ? {
+              ...item,
+              ...updates,
+              categoryChanged:
+                'selectedCategory' in updates
+                  ? !item.categoryLocked &&
+                    (updates.selectedCategory || '') !== (item.oldCategory || '')
+                  : item.categoryChanged,
+            }
+          : item,
+      ),
+    })),
+  toggleAllAiBatchDrafts: (repoIds, selected) =>
+    set((state) => {
+      const idSet = new Set(repoIds);
+      return {
+        aiBatchDrafts: state.aiBatchDrafts.map((item) =>
+          idSet.has(item.repoId) && !item.failed ? { ...item, selected } : item,
+        ),
+      };
+    }),
+  commitAiBatchReview: (patches, snapshot) =>
+    set((state) => {
+      if (patches.length === 0) {
+        return { aiBatchDrafts: [], aiBatchReviewOpen: false };
+      }
+      const patchMap = new Map(patches.map((entry) => [entry.id, entry.patch]));
+      const applyPatch = (list: Repository[]): Repository[] =>
+        list.map((repo) => {
+          const patch = patchMap.get(repo.id);
+          return patch ? { ...repo, ...patch } : repo;
+        });
+
+      const nextUndoHistory = [snapshot, ...state.aiBatchUndoHistory].slice(0, 3);
+      return {
+        repositories: applyPatch(state.repositories),
+        searchResults: applyPatch(state.searchResults),
+        aiBatchDrafts: [],
+        aiBatchReviewOpen: false,
+        aiBatchUndoHistory: nextUndoHistory,
+      };
+    }),
+  undoLastAiBatchReview: () => {
+    const current = get();
+    const latest = current.aiBatchUndoHistory[0];
+    if (!latest) return null;
+
+    const beforeMap = new Map(latest.entries.map((entry) => [entry.repoId, entry.before]));
+    const restoreList = (list: Repository[]): Repository[] =>
+      list.map((repo) => {
+        const before = beforeMap.get(repo.id);
+        if (!before) return repo;
+        return {
+          ...repo,
+          ai_summary: before.ai_summary,
+          ai_tags: before.ai_tags,
+          ai_platforms: before.ai_platforms,
+          custom_category: before.custom_category,
+          category_locked: before.category_locked,
+          analyzed_at: before.analyzed_at,
+          analysis_failed: before.analysis_failed,
+          analysis_error: before.analysis_error,
+        };
+      });
+
+    set((state) => ({
+      repositories: restoreList(state.repositories),
+      searchResults: restoreList(state.searchResults),
+      aiBatchUndoHistory: state.aiBatchUndoHistory.slice(1),
+    }));
+    return latest;
+  },
+  clearAiBatchUndoHistory: () => set({ aiBatchUndoHistory: [] }),
 });

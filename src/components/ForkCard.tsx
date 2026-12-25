@@ -1,4 +1,4 @@
-import { getDateFnsLocale } from '../i18n/format';
+import { getDateFnsLocale, parseValidDate } from '../i18n/format';
 import { useT } from '../i18n/useT';
 import type { AppLanguage } from '../i18n/languages';
 import React, { memo } from 'react';
@@ -14,9 +14,11 @@ import {
   LoaderCircle,
   TriangleAlert,
   GitCompare,
+  GitPullRequest,
   RotateCcw,
 } from 'lucide-react';
 import type { ForkRepo, ForkSyncCheckResult, WorkflowDefinition } from '../types';
+import type { ForkSyncSnapshot } from '../store/slices/timelineSlice';
 import { formatDistanceToNow } from 'date-fns';
 import { Button } from './ui/button';
 import { CardPrimaryTrigger } from './ui/card';
@@ -38,7 +40,7 @@ interface ForkCardProps {
   isSyncing: boolean;
   isRetryingCheck?: boolean;
   isRunningWorkflow: boolean;
-  syncResult?: ForkSyncCheckResult;
+  syncResult?: ForkSyncCheckResult | ForkSyncSnapshot;
   language: AppLanguage;
 }
 
@@ -68,23 +70,36 @@ const ForkCard: React.FC<ForkCardProps> = memo(
       fork.source?.full_name || fork.parent?.full_name || syncResult?.parentFullName || '';
     const parentUrl = fork.parent?.html_url || fork.source?.html_url || syncResult?.parentHtmlUrl;
     const status = syncResult?.status ?? 'unchecked';
-    const riskSignals = syncResult?.riskSignals;
-    const isArchived = Boolean(
-      fork.archived || riskSignals?.forkArchived || riskSignals?.parentArchived,
+    const checkedAtDate = parseValidDate(
+      syncResult && 'checkedAt' in syncResult ? syncResult.checkedAt : undefined,
     );
-    const canSync = (status === 'behind' || status === 'diverged') && !isArchived;
+    const riskSignals = syncResult?.riskSignals;
+    const isForkArchived = Boolean(fork.archived || riskSignals?.forkArchived);
+    const isParentArchived = Boolean(
+      fork.parent?.archived ||
+      fork.source?.archived ||
+      syncResult?.parentArchived ||
+      riskSignals?.parentArchived,
+    );
+    const isArchived = isForkArchived || isParentArchived;
+    const isDiverged = status === 'diverged';
+    const canSync = (status === 'behind' || isDiverged) && !isArchived;
 
     const syncButtonLabel = canSync
-      ? t('forkCard.update-branch')
-      : isArchived
-        ? t('forkCard.risk-archived')
-        : status === 'identical' || status === 'ahead'
-          ? t('forkCard.already-up-to-date')
-          : status === 'detached'
-            ? t('forkCard.status-detached')
-            : status === 'check_failed'
-              ? t('forkCard.status-check-failed')
-              : t('forkTimeline.check-pending');
+      ? isDiverged
+        ? t('forkSyncPr.create-sync-pr')
+        : t('forkCard.update-branch')
+      : isForkArchived
+        ? t('forkHygiene.badge-fork-archived')
+        : isParentArchived
+          ? t('forkHygiene.badge-parent-archived')
+          : status === 'identical' || status === 'ahead'
+            ? t('forkCard.already-up-to-date')
+            : status === 'detached'
+              ? t('forkCard.status-detached')
+              : status === 'check_failed'
+                ? t('forkCard.status-check-failed')
+                : t('forkTimeline.check-pending');
 
     const renderStatusBadge = () => {
       switch (status) {
@@ -173,7 +188,12 @@ const ForkCard: React.FC<ForkCardProps> = memo(
                   {riskSignals?.hasActiveWorkflows && (
                     <Badge variant="outline">{t('forkCard.risk-active-workflows')}</Badge>
                   )}
-                  {isArchived && <Badge variant="outline">{t('forkCard.risk-archived')}</Badge>}
+                  {isForkArchived && (
+                    <Badge variant="outline">{t('forkHygiene.badge-fork-archived')}</Badge>
+                  )}
+                  {isParentArchived && (
+                    <Badge variant="outline">{t('forkHygiene.badge-parent-archived')}</Badge>
+                  )}
                 </div>
                 <p className="app-list-row-meta font-mono truncate mt-0.5">{fork.full_name}</p>
                 <div className="app-list-row-meta mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
@@ -223,6 +243,16 @@ const ForkCard: React.FC<ForkCardProps> = memo(
                       {syncResult.errorReason}
                     </span>
                   )}
+                  {checkedAtDate && status !== 'unchecked' && (
+                    <span className="text-tertiary tabular-nums">
+                      {t('services:forkCard.last-checked', {
+                        time: formatDistanceToNow(checkedAtDate, {
+                          addSuffix: true,
+                          locale: getDateFnsLocale(language),
+                        }),
+                      })}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
@@ -253,7 +283,7 @@ const ForkCard: React.FC<ForkCardProps> = memo(
                 )}
               </div>
               <div className="app-row-actions relative z-10 flex items-center shrink-0">
-                {status === 'check_failed' && onRetryCheck && (
+                {(status === 'check_failed' || status === 'unchecked') && onRetryCheck && (
                   <Button
                     variant="ghost"
                     onClick={(e) => {
@@ -263,13 +293,23 @@ const ForkCard: React.FC<ForkCardProps> = memo(
                     }}
                     disabled={isRetryingCheck}
                     className="app-row-action"
-                    title={t('forkCard.retry-check')}
-                    aria-label={t('forkCard.retry-check')}
+                    title={
+                      status === 'check_failed'
+                        ? t('forkCard.retry-check')
+                        : t('services:forkCard.check-status')
+                    }
+                    aria-label={
+                      status === 'check_failed'
+                        ? t('forkCard.retry-check')
+                        : t('services:forkCard.check-status')
+                    }
                   >
                     {isRetryingCheck ? (
                       <LoaderCircle className="size-3.5 animate-spin" />
-                    ) : (
+                    ) : status === 'check_failed' ? (
                       <RotateCcw className="size-3.5" />
+                    ) : (
+                      <GitCompare className="size-3.5" />
                     )}
                   </Button>
                 )}
@@ -308,16 +348,16 @@ const ForkCard: React.FC<ForkCardProps> = memo(
                   )}
                 </Button>
 
-                {/* Sync Upstream button */}
+                {/* Sync Upstream / Create Sync PR button */}
                 <Button
-                  variant="ghost"
+                  variant={canSync && isDiverged ? 'secondary' : 'ghost'}
                   onClick={(e) => {
                     e.stopPropagation();
                     onSyncUpstream();
                     onMarkAsRead();
                   }}
                   disabled={isSyncing || !canSync}
-                  className={`app-row-action disabled:cursor-not-allowed ${
+                  className={`app-row-action ${canSync && isDiverged ? 'app-row-action--label' : ''} disabled:cursor-not-allowed ${
                     canSync ? '' : 'opacity-45'
                   } ${isSyncing ? 'opacity-50' : ''}`}
                   title={syncButtonLabel}
@@ -325,6 +365,13 @@ const ForkCard: React.FC<ForkCardProps> = memo(
                 >
                   {isSyncing ? (
                     <LoaderCircle className="size-3.5 animate-spin" />
+                  ) : isDiverged && canSync ? (
+                    <>
+                      <GitPullRequest className="size-3.5" />
+                      <span className="text-label-sm font-medium">
+                        {t('forkSyncPr.create-sync-pr')}
+                      </span>
+                    </>
                   ) : (
                     <RefreshCw className="size-3.5" />
                   )}

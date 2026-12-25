@@ -10,7 +10,8 @@ import type {
 } from '../../../types';
 import { useAppStore } from '../../../store/useAppStore';
 import { selectForkTimelineState } from '../../../store/selectors';
-import type { GitHubApiService } from '../../../services/githubApi';
+import type { GitHubApiService, GitHubSyncPullRequestSummary } from '../../../services/githubApi';
+import { GitHubRepositoryPermissionError } from '../../../services/githubApi';
 import { createGitHubApiService } from '../../../services/githubApiFactory';
 import { mapPool } from '../../../services/githubListsApi';
 import { logger } from '../../../services/logger';
@@ -32,6 +33,13 @@ import {
   createSyncedForkResult,
   isSafeBatchSyncCandidate,
 } from '../application/forkSyncClassification';
+import {
+  applyForkSyncSnapshots,
+  extractForkSyncMap,
+  getForkSyncSnapshot,
+  type ForkRepoWithSyncSnapshot,
+  type ForkSyncSnapshot,
+} from '../../../store/slices/timelineSlice';
 
 export const FORK_SYNC_CHECK_CONCURRENCY = 5;
 export const FORK_SYNC_STATE_BATCH_SIZE = 10;
@@ -54,6 +62,34 @@ export interface BatchSyncRunState {
   totalCount: number;
 }
 
+export type ForkHygieneActionMode = 'archive' | 'delete';
+
+export interface ForkHygieneItemResult {
+  forkId: number;
+  fullName: string;
+  status: 'pending' | 'running' | 'success' | 'failed' | 'cancelled';
+  error?: string;
+  permissionMissing?: boolean;
+}
+
+export interface HygieneCleanupRunState {
+  isRunning: boolean;
+  isCancelled: boolean;
+  mode: ForkHygieneActionMode;
+  items: ForkHygieneItemResult[];
+  completedCount: number;
+  totalCount: number;
+}
+
+const INITIAL_HYGIENE_RUN_STATE: HygieneCleanupRunState = {
+  isRunning: false,
+  isCancelled: false,
+  mode: 'archive',
+  items: [],
+  completedCount: 0,
+  totalCount: 0,
+};
+
 const INITIAL_BATCH_SYNC_STATE: BatchSyncRunState = {
   isRunning: false,
   isCancelled: false,
@@ -67,6 +103,12 @@ const isSameGitHubLogin = (left?: string | null, right?: string | null): boolean
 
 const matchesOwnerLogins = (login: string, owners: Iterable<string>): boolean =>
   [...owners].some((owner) => isSameGitHubLogin(login, owner));
+
+const stampSyncResult = (result: ForkSyncCheckResult, branch: string): ForkSyncSnapshot => ({
+  ...result,
+  checkedAt: new Date().toISOString(),
+  checkedBranch: branch,
+});
 
 /** Owns ForkTimeline's remote GitHub workflows while the view remains presentational. */
 export const useForkTimelineActions = () => {
@@ -98,11 +140,56 @@ export const useForkTimelineActions = () => {
   const [syncingForks, setSyncingForks] = useState<Set<number>>(new Set());
   const [retryingForks, setRetryingForks] = useState<Set<number>>(new Set());
   const [runningWorkflows, setRunningWorkflows] = useState<Set<number>>(new Set());
-  const [forkSyncMap, setForkSyncMap] = useState<Record<number, ForkSyncCheckResult>>({});
+  const [forkSyncMap, setForkSyncMap] = useState<Record<number, ForkSyncSnapshot>>(() =>
+    extractForkSyncMap(state.forks),
+  );
+  const prevRawSnapshotsRef = useRef<Map<number, unknown>>(
+    new Map(state.forks.map((fork) => [fork.id, (fork as ForkRepoWithSyncSnapshot).syncSnapshot])),
+  );
   const forkSyncMapRef = useRef(forkSyncMap);
   useEffect(() => {
     forkSyncMapRef.current = forkSyncMap;
   }, [forkSyncMap]);
+  useEffect(() => {
+    const prevRaw = prevRawSnapshotsRef.current;
+    const nextRaw = new Map<number, unknown>();
+    const changed = new Map<number, ForkSyncSnapshot>();
+    const removed: number[] = [];
+
+    for (const fork of state.forks) {
+      const raw = (fork as ForkRepoWithSyncSnapshot).syncSnapshot;
+      nextRaw.set(fork.id, raw);
+      if (!prevRaw.has(fork.id) || prevRaw.get(fork.id) !== raw) {
+        const snapshot = getForkSyncSnapshot(fork);
+        if (snapshot) {
+          changed.set(fork.id, snapshot);
+        } else {
+          removed.push(fork.id);
+        }
+      }
+    }
+    for (const prevId of prevRaw.keys()) {
+      if (!nextRaw.has(prevId)) {
+        removed.push(prevId);
+      }
+    }
+    prevRawSnapshotsRef.current = nextRaw;
+
+    if (changed.size === 0 && removed.length === 0) return;
+
+    // Only patch keys whose persisted snapshot reference changed or was removed,
+    // preserving in-flight refresh results that have not yet been flushed to the store.
+    setForkSyncMap((previous) => {
+      const next = { ...previous };
+      for (const id of removed) {
+        delete next[id];
+      }
+      changed.forEach((snapshot, id) => {
+        next[id] = snapshot;
+      });
+      return next;
+    });
+  }, [state.forks]);
   const [loadedForkOwners, setLoadedForkOwners] = useState<Set<string>>(new Set());
   const [syncModal, setSyncModal] = useState<SyncModalState>({
     isOpen: false,
@@ -114,12 +201,21 @@ export const useForkTimelineActions = () => {
   });
   const [syncModalBranches, setSyncModalBranches] = useState<string[]>([]);
   const [isFetchingBranches, setIsFetchingBranches] = useState(false);
+  const [existingSyncPr, setExistingSyncPr] = useState<GitHubSyncPullRequestSummary | null>(null);
+  const [isCheckingSyncPr, setIsCheckingSyncPr] = useState(false);
+  const [isCreatingSyncPr, setIsCreatingSyncPr] = useState(false);
+  const [createdSyncPr, setCreatedSyncPr] = useState<GitHubSyncPullRequestSummary | null>(null);
   const [isBatchSyncOpen, setIsBatchSyncOpen] = useState(false);
   const [batchSyncState, setBatchSyncState] = useState<BatchSyncRunState>(INITIAL_BATCH_SYNC_STATE);
   const batchCancelRequestedRef = useRef(false);
   const batchSyncControllerRef = useRef<AbortController | null>(null);
   const batchSyncInFlightIdRef = useRef<number | null>(null);
   const nextBatchSyncRunIdRef = useRef(0);
+  const [isHygieneModalOpen, setIsHygieneModalOpen] = useState(false);
+  const [hygieneRunState, setHygieneRunState] =
+    useState<HygieneCleanupRunState>(INITIAL_HYGIENE_RUN_STATE);
+  const hygieneCancelRequestedRef = useRef(false);
+  const hygieneControllerRef = useRef<AbortController | null>(null);
   const t = useT('common');
   const formatUserFacingError = useUserFacingError();
   const activeForkOwner = selectedForkOwner || personalOwnerLogin;
@@ -155,6 +251,19 @@ export const useForkTimelineActions = () => {
     workflowLoadInFlightRef.current.clear();
     setBatchSyncState(INITIAL_BATCH_SYNC_STATE);
     setIsBatchSyncOpen(false);
+    hygieneCancelRequestedRef.current = true;
+    hygieneControllerRef.current?.abort();
+    hygieneControllerRef.current = null;
+    setHygieneRunState(INITIAL_HYGIENE_RUN_STATE);
+    setIsHygieneModalOpen(false);
+    setExistingSyncPr(null);
+    setCreatedSyncPr(null);
+    setIsCheckingSyncPr(false);
+    const currentForks = useAppStore.getState().forks;
+    prevRawSnapshotsRef.current = new Map(
+      currentForks.map((fork) => [fork.id, (fork as ForkRepoWithSyncSnapshot).syncSnapshot]),
+    );
+    setForkSyncMap(extractForkSyncMap(currentForks));
   }, [authSessionIdentity, isCurrentSession, setForkIsRefreshing]);
 
   useEffect(() => {
@@ -163,6 +272,9 @@ export const useForkTimelineActions = () => {
       batchCancelRequestedRef.current = true;
       batchSyncControllerRef.current?.abort();
       batchSyncControllerRef.current = null;
+      hygieneCancelRequestedRef.current = true;
+      hygieneControllerRef.current?.abort();
+      hygieneControllerRef.current = null;
     };
   }, []);
 
@@ -365,6 +477,8 @@ export const useForkTimelineActions = () => {
                 upstream_updated_at: newFork.source?.updated_at,
               };
             const preservedParent = newFork.parent ?? existing.parent;
+            const rawSnapshot = (existing as ForkRepoWithSyncSnapshot).syncSnapshot;
+            const preservedSnapshot = getForkSyncSnapshot(existing) ? rawSnapshot : undefined;
             const previousTime = existing.upstream_updated_at;
             const currentTime = newFork.source?.updated_at;
             const hasNewUpdates =
@@ -374,6 +488,7 @@ export const useForkTimelineActions = () => {
               return {
                 ...newFork,
                 ...(preservedParent ? { parent: preservedParent } : {}),
+                ...(preservedSnapshot ? { syncSnapshot: preservedSnapshot } : {}),
                 has_unread: existing.has_unread,
                 upstream_updated_at: currentTime,
               };
@@ -381,6 +496,7 @@ export const useForkTimelineActions = () => {
             return {
               ...newFork,
               ...(preservedParent ? { parent: preservedParent } : {}),
+              ...(preservedSnapshot ? { syncSnapshot: preservedSnapshot } : {}),
               has_unread: existing.has_unread,
               upstream_updated_at: existing.upstream_updated_at || currentTime,
             };
@@ -405,20 +521,25 @@ export const useForkTimelineActions = () => {
         setLastRefreshTime(new Date().toISOString());
 
         // Bounded worker pool with batched state flushes
-        const pendingSyncUpdates = new Map<number, ForkSyncCheckResult>();
+        const pendingSyncUpdates = new Map<number, ForkSyncSnapshot>();
         const pendingParentPatches = new Map<number, NonNullable<ForkRepo['parent']>>();
+        const unpersistedSyncSnapshots = new Map<number, ForkSyncSnapshot>();
         let completedSinceFlush = 0;
 
         const flushPendingUpdates = () => {
           if (!isActiveRefresh()) {
             pendingSyncUpdates.clear();
             pendingParentPatches.clear();
+            unpersistedSyncSnapshots.clear();
             completedSinceFlush = 0;
             return;
           }
           if (pendingSyncUpdates.size > 0) {
             const syncSnapshot = new Map(pendingSyncUpdates);
             pendingSyncUpdates.clear();
+            syncSnapshot.forEach((value, forkId) => {
+              unpersistedSyncSnapshots.set(forkId, value);
+            });
             setForkSyncMap((previous) => {
               const next = { ...previous };
               syncSnapshot.forEach((value, forkId) => {
@@ -429,13 +550,21 @@ export const useForkTimelineActions = () => {
           }
           if (pendingParentPatches.size > 0) {
             const parentSnapshot = new Map(pendingParentPatches);
+            const snapshotsToPersist = new Map(unpersistedSyncSnapshots);
             pendingParentPatches.clear();
-            useAppStore.setState((current) => ({
-              forks: current.forks.map((item) => {
+            unpersistedSyncSnapshots.clear();
+            useAppStore.setState((current) => {
+              const withParents = current.forks.map((item) => {
                 const parentPatch = parentSnapshot.get(item.id);
                 return parentPatch ? { ...item, parent: parentPatch } : item;
-              }),
-            }));
+              });
+              return {
+                forks:
+                  snapshotsToPersist.size > 0
+                    ? applyForkSyncSnapshots(withParents, snapshotsToPersist)
+                    : withParents,
+              };
+            });
           }
           completedSinceFlush = 0;
         };
@@ -449,12 +578,13 @@ export const useForkTimelineActions = () => {
             if (!isActiveRefresh()) return;
             const fork = checkQueue[nextIndex++];
             const [owner, repo] = fork.full_name.split('/');
+            const defaultBranch = fork.default_branch || 'main';
             const parentFullName = fork.parent?.full_name || fork.source?.full_name;
             try {
               const result = await api.checkForkSyncNeeded(
                 owner,
                 repo,
-                fork.default_branch || 'main',
+                defaultBranch,
                 parentFullName,
                 controller.signal,
                 {
@@ -464,7 +594,7 @@ export const useForkTimelineActions = () => {
                 },
               );
               if (!isActiveRefresh()) return;
-              pendingSyncUpdates.set(fork.id, result);
+              pendingSyncUpdates.set(fork.id, stampSyncResult(result, defaultBranch));
               if (result.parentFullName && result.parentHtmlUrl && !fork.parent && !fork.source) {
                 pendingParentPatches.set(fork.id, {
                   id: 0,
@@ -479,12 +609,15 @@ export const useForkTimelineActions = () => {
               const errorReason = error instanceof Error ? error.message : String(error);
               pendingSyncUpdates.set(
                 fork.id,
-                createFailedForkResult(errorReason, {
-                  parentFullName,
-                  parentHtmlUrl: fork.parent?.html_url || fork.source?.html_url,
-                  forkArchived: fork.archived,
-                  parentArchived: fork.parent?.archived ?? fork.source?.archived,
-                }),
+                stampSyncResult(
+                  createFailedForkResult(errorReason, {
+                    parentFullName,
+                    parentHtmlUrl: fork.parent?.html_url || fork.source?.html_url,
+                    forkArchived: fork.archived,
+                    parentArchived: fork.parent?.archived ?? fork.source?.archived,
+                  }),
+                  defaultBranch,
+                ),
               );
             }
 
@@ -497,6 +630,13 @@ export const useForkTimelineActions = () => {
 
         await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
         flushPendingUpdates();
+        if (isActiveRefresh() && unpersistedSyncSnapshots.size > 0) {
+          const finalSnapshots = new Map(unpersistedSyncSnapshots);
+          unpersistedSyncSnapshots.clear();
+          useAppStore.setState((current) => ({
+            forks: applyForkSyncSnapshots(current.forks, finalSnapshots),
+          }));
+        }
 
         if (!isActiveRefresh()) return;
         if (refreshedUser?.login) {
@@ -573,11 +713,12 @@ export const useForkTimelineActions = () => {
       setRetryingForks((previous) => new Set(previous).add(fork.id));
       try {
         const [owner, repo] = fork.full_name.split('/');
+        const defaultBranch = fork.default_branch || 'main';
         const parentFullName = fork.parent?.full_name || fork.source?.full_name;
         const result = await createGitHubApiService(githubToken).checkForkSyncNeeded(
           owner,
           repo,
-          fork.default_branch || 'main',
+          defaultBranch,
           parentFullName,
           undefined,
           {
@@ -587,36 +728,45 @@ export const useForkTimelineActions = () => {
           },
         );
         if (!isCurrentSession(requestSession)) return;
-        setForkSyncMap((previous) => ({ ...previous, [fork.id]: result }));
-        if (result.parentFullName && result.parentHtmlUrl && !fork.parent && !fork.source) {
-          useAppStore.setState((current) => ({
-            forks: current.forks.map((item) =>
-              item.id === fork.id
-                ? {
-                    ...item,
-                    parent: {
-                      id: 0,
-                      full_name: result.parentFullName!,
-                      name: result.parentFullName!.split('/')[1] || result.parentFullName!,
-                      html_url: result.parentHtmlUrl!,
-                      archived: result.parentArchived,
-                    },
-                  }
-                : item,
-            ),
-          }));
-        }
+        const stamped = stampSyncResult(result, defaultBranch);
+        setForkSyncMap((previous) => ({ ...previous, [fork.id]: stamped }));
+        useAppStore.setState((current) => {
+          const withParent =
+            result.parentFullName && result.parentHtmlUrl && !fork.parent && !fork.source
+              ? current.forks.map((item) =>
+                  item.id === fork.id
+                    ? {
+                        ...item,
+                        parent: {
+                          id: 0,
+                          full_name: result.parentFullName!,
+                          name: result.parentFullName!.split('/')[1] || result.parentFullName!,
+                          html_url: result.parentHtmlUrl!,
+                          archived: result.parentArchived,
+                        },
+                      }
+                    : item,
+                )
+              : current.forks;
+          return {
+            forks: applyForkSyncSnapshots(withParent, new Map([[fork.id, stamped]])),
+          };
+        });
       } catch (error) {
         if (!isCurrentSession(requestSession)) return;
         const errorReason = error instanceof Error ? error.message : String(error);
-        setForkSyncMap((previous) => ({
-          ...previous,
-          [fork.id]: createFailedForkResult(errorReason, {
+        const failedSnapshot = stampSyncResult(
+          createFailedForkResult(errorReason, {
             parentFullName: fork.parent?.full_name || fork.source?.full_name,
             parentHtmlUrl: fork.parent?.html_url || fork.source?.html_url,
             forkArchived: fork.archived,
             parentArchived: fork.parent?.archived ?? fork.source?.archived,
           }),
+          fork.default_branch || 'main',
+        );
+        setForkSyncMap((previous) => ({ ...previous, [fork.id]: failedSnapshot }));
+        useAppStore.setState((current) => ({
+          forks: applyForkSyncSnapshots(current.forks, new Map([[fork.id, failedSnapshot]])),
         }));
       } finally {
         if (isCurrentSession(requestSession)) {
@@ -687,7 +837,35 @@ export const useForkTimelineActions = () => {
         full_name: fork.full_name,
       });
       setSyncModalBranches([]);
+      setExistingSyncPr(null);
+      setCreatedSyncPr(null);
+      setIsCheckingSyncPr(false);
       setIsFetchingBranches(true);
+      const syncResult = forkSyncMapRef.current[fork.id];
+      const parentFullName =
+        fork.parent?.full_name || fork.source?.full_name || syncResult?.parentFullName;
+      if (syncResult?.status === 'diverged' && parentFullName) {
+        const [parentOwner] = parentFullName.split('/');
+        const api = createGitHubApiService(state.githubToken);
+        if (typeof api.findOpenSyncPullRequest === 'function') {
+          setIsCheckingSyncPr(true);
+          void api
+            .findOpenSyncPullRequest(owner, repo, parentOwner, defaultBranch, defaultBranch)
+            .then((existing) => {
+              if (isCurrentBranchRequest()) {
+                setExistingSyncPr(existing);
+              }
+            })
+            .catch(() => {
+              // Non-blocking check
+            })
+            .finally(() => {
+              if (isCurrentBranchRequest()) {
+                setIsCheckingSyncPr(false);
+              }
+            });
+        }
+      }
       try {
         const branches = await createGitHubApiService(state.githubToken).getBranches(owner, repo);
         if (!isCurrentBranchRequest()) return;
@@ -737,32 +915,51 @@ export const useForkTimelineActions = () => {
         mergeType: result.mergeType,
         durationMs: Date.now() - syncStartTime,
       });
+      const defaultBranch = fork.default_branch || 'main';
+      const isDefaultBranch = syncModal.branch === defaultBranch;
+      const syncedSnapshot = isDefaultBranch
+        ? stampSyncResult(createSyncedForkResult(forkSyncMapRef.current[fork.id]), defaultBranch)
+        : null;
+      if (syncedSnapshot) {
+        setForkSyncMap((previous) => ({ ...previous, [fork.id]: syncedSnapshot }));
+      }
       useAppStore.setState((current) => {
         const readForks = new Set(current.readForks);
         readForks.add(fork.id);
+        const updatedForks = current.forks.map((item) =>
+          item.id === fork.id
+            ? {
+                ...item,
+                has_unread: false,
+                upstream_updated_at: isDefaultBranch
+                  ? result.sourceUpdatedAt || item.upstream_updated_at
+                  : item.upstream_updated_at,
+              }
+            : item,
+        );
         return {
-          forks: current.forks.map((item) =>
-            item.id === fork.id
-              ? {
-                  ...item,
-                  has_unread: false,
-                  upstream_updated_at: result.sourceUpdatedAt || item.upstream_updated_at,
-                }
-              : item,
-          ),
+          forks: syncedSnapshot
+            ? applyForkSyncSnapshots(updatedForks, new Map([[fork.id, syncedSnapshot]]))
+            : updatedForks,
           readForks,
         };
       });
-      setForkSyncMap((previous) => ({
-        ...previous,
-        [fork.id]: createSyncedForkResult(previous[fork.id]),
-      }));
       toast(
-        result.mergeType === 'none'
-          ? t('useForkTimelineActions.v1-is-already-up-to-date', { v1: fork.name })
-          : t('useForkTimelineActions.v1-has-been-successfully-updated-from-upstream', {
-              v1: fork.name,
-            }),
+        isDefaultBranch
+          ? result.mergeType === 'none'
+            ? t('useForkTimelineActions.v1-is-already-up-to-date', { v1: fork.name })
+            : t('useForkTimelineActions.v1-has-been-successfully-updated-from-upstream', {
+                v1: fork.name,
+              })
+          : result.mergeType === 'none'
+            ? t('services:forkTimeline.branch-already-up-to-date', {
+                repo: fork.name,
+                branch: syncModal.branch,
+              })
+            : t('services:forkTimeline.branch-updated-from-upstream', {
+                repo: fork.name,
+                branch: syncModal.branch,
+              }),
         result.mergeType === 'none' ? 'info' : 'success',
       );
     } catch (error) {
@@ -863,7 +1060,10 @@ export const useForkTimelineActions = () => {
         const api = createGitHubApiService(githubToken);
         const workingItems: ForkBatchSyncItemResult[] = initialItems.map((item) => ({ ...item }));
         let completedCount = 0;
-        const pendingSyncedForks = new Map<number, { sourceUpdatedAt: string | null }>();
+        const pendingSyncedForks = new Map<
+          number,
+          { sourceUpdatedAt: string | null; branch: string }
+        >();
         let completedSinceFlush = 0;
 
         const flushPendingBatchUpdates = () => {
@@ -875,30 +1075,41 @@ export const useForkTimelineActions = () => {
           if (pendingSyncedForks.size > 0) {
             const syncedSnapshot = new Map(pendingSyncedForks);
             pendingSyncedForks.clear();
+            const snapshotsById = new Map<number, ForkSyncSnapshot>();
+            syncedSnapshot.forEach((meta, forkId) => {
+              snapshotsById.set(
+                forkId,
+                stampSyncResult(
+                  createSyncedForkResult(forkSyncMapRef.current[forkId]),
+                  meta.branch,
+                ),
+              );
+            });
+            setForkSyncMap((previous) => {
+              const next = { ...previous };
+              snapshotsById.forEach((snapshot, forkId) => {
+                next[forkId] = snapshot;
+              });
+              return next;
+            });
             useAppStore.setState((current) => {
               const readForks = new Set(current.readForks);
               syncedSnapshot.forEach((_meta, forkId) => {
                 readForks.add(forkId);
               });
+              const updatedForks = current.forks.map((item) => {
+                const meta = syncedSnapshot.get(item.id);
+                if (!meta) return item;
+                return {
+                  ...item,
+                  has_unread: false,
+                  upstream_updated_at: meta.sourceUpdatedAt || item.upstream_updated_at,
+                };
+              });
               return {
-                forks: current.forks.map((item) => {
-                  const meta = syncedSnapshot.get(item.id);
-                  if (!meta) return item;
-                  return {
-                    ...item,
-                    has_unread: false,
-                    upstream_updated_at: meta.sourceUpdatedAt || item.upstream_updated_at,
-                  };
-                }),
+                forks: applyForkSyncSnapshots(updatedForks, snapshotsById),
                 readForks,
               };
-            });
-            setForkSyncMap((previous) => {
-              const next = { ...previous };
-              syncedSnapshot.forEach((_meta, forkId) => {
-                next[forkId] = createSyncedForkResult(previous[forkId]);
-              });
-              return next;
             });
           }
           completedSinceFlush = 0;
@@ -933,7 +1144,10 @@ export const useForkTimelineActions = () => {
                 const result = await api.syncFork(owner, repo, branch, controller.signal);
                 if (!isCurrentSession(requestSession)) return;
 
-                pendingSyncedForks.set(fork.id, { sourceUpdatedAt: result.sourceUpdatedAt });
+                pendingSyncedForks.set(fork.id, {
+                  sourceUpdatedAt: result.sourceUpdatedAt,
+                  branch,
+                });
                 workingItems[index] = {
                   ...workingItems[index],
                   status: result.mergeType === 'none' ? 'up_to_date' : 'updated',
@@ -1105,6 +1319,227 @@ export const useForkTimelineActions = () => {
     [loadWorkflows, t, toast],
   );
 
+  const createSyncPr = useCallback(
+    async (title: string, body: string): Promise<GitHubSyncPullRequestSummary | null> => {
+      const githubToken = useAppStore.getState().githubToken;
+      if (!githubToken || !syncModal.forkId) return null;
+      const fork = useAppStore.getState().forks.find((item) => item.id === syncModal.forkId);
+      if (!fork) return null;
+      const syncResult = forkSyncMapRef.current[fork.id];
+      const parentFullName =
+        fork.parent?.full_name || fork.source?.full_name || syncResult?.parentFullName;
+      if (!parentFullName) {
+        toast(t('releases:forkSyncPr.missing-upstream'), 'error');
+        return null;
+      }
+      const [parentOwner] = parentFullName.split('/');
+      const headRef = `${parentOwner}:${syncModal.branch}`;
+      const requestSession = captureSession();
+      setIsCreatingSyncPr(true);
+      try {
+        const api = createGitHubApiService(githubToken);
+        const existing = await api.findOpenSyncPullRequest(
+          syncModal.owner,
+          syncModal.repo,
+          parentOwner,
+          syncModal.branch,
+          syncModal.branch,
+        );
+        if (!isCurrentSession(requestSession)) return null;
+        if (existing) {
+          setExistingSyncPr(existing);
+          setCreatedSyncPr(existing);
+          toast(t('releases:forkSyncPr.existing-pr-reused', { number: existing.number }), 'info');
+          return existing;
+        }
+        const pr = await api.createSyncPullRequest(syncModal.owner, syncModal.repo, {
+          base: syncModal.branch,
+          head: headRef,
+          title: title.trim() || `Sync upstream ${parentFullName}:${syncModal.branch}`,
+          body: body.trim(),
+        });
+        if (!isCurrentSession(requestSession)) return null;
+        setCreatedSyncPr(pr);
+        setExistingSyncPr(pr);
+        toast(t('releases:forkSyncPr.created-success', { number: pr.number }), 'success');
+        return pr;
+      } catch (error) {
+        if (!isCurrentSession(requestSession)) return null;
+        const message = error instanceof Error ? error.message : String(error);
+        toast(t('releases:forkSyncPr.create-failed', { error: message }), 'error');
+        return null;
+      } finally {
+        if (isCurrentSession(requestSession)) {
+          setIsCreatingSyncPr(false);
+        }
+      }
+    },
+    [captureSession, isCurrentSession, syncModal, t, toast],
+  );
+
+  const openHygieneModal = useCallback(() => {
+    setHygieneRunState(INITIAL_HYGIENE_RUN_STATE);
+    hygieneCancelRequestedRef.current = false;
+    setIsHygieneModalOpen(true);
+  }, []);
+
+  const closeHygieneModal = useCallback(() => {
+    if (hygieneRunState.isRunning) {
+      hygieneCancelRequestedRef.current = true;
+      hygieneControllerRef.current?.abort();
+      return;
+    }
+    setIsHygieneModalOpen(false);
+    setHygieneRunState(INITIAL_HYGIENE_RUN_STATE);
+  }, [hygieneRunState.isRunning]);
+
+  const cancelHygieneCleanup = useCallback(() => {
+    hygieneCancelRequestedRef.current = true;
+    hygieneControllerRef.current?.abort();
+  }, []);
+
+  const runHygieneCleanup = useCallback(
+    async (forkIds: number[], mode: ForkHygieneActionMode) => {
+      const githubToken = useAppStore.getState().githubToken;
+      if (!githubToken) {
+        toast(t('useForkTimelineActions.github-token-not-found-please-login-again'), 'error');
+        return;
+      }
+      if (forkIds.length === 0) return;
+
+      const requestSession = captureSession();
+      const currentForks = useAppStore.getState().forks;
+      const forkById = new Map(currentForks.map((f) => [f.id, f]));
+      const targets = forkIds
+        .map((id) => forkById.get(id))
+        .filter((f): f is ForkRepo => f !== undefined);
+      if (targets.length === 0) return;
+
+      const controller = new AbortController();
+      hygieneControllerRef.current = controller;
+      hygieneCancelRequestedRef.current = false;
+
+      const workingItems: ForkHygieneItemResult[] = targets.map((fork) => ({
+        forkId: fork.id,
+        fullName: fork.full_name,
+        status: 'pending',
+      }));
+
+      setHygieneRunState({
+        isRunning: true,
+        isCancelled: false,
+        mode,
+        items: workingItems.map((item) => ({ ...item })),
+        completedCount: 0,
+        totalCount: targets.length,
+      });
+
+      const api = createGitHubApiService(githubToken);
+      let completedCount = 0;
+
+      for (let i = 0; i < targets.length; i += 1) {
+        if (
+          !isCurrentSession(requestSession) ||
+          hygieneCancelRequestedRef.current ||
+          controller.signal.aborted
+        ) {
+          for (let j = i; j < workingItems.length; j += 1) {
+            if (workingItems[j].status === 'pending') {
+              workingItems[j] = { ...workingItems[j], status: 'cancelled' };
+            }
+          }
+          break;
+        }
+
+        const fork = targets[i];
+        const [owner, repo] = fork.full_name.split('/');
+        workingItems[i] = { ...workingItems[i], status: 'running' };
+        setHygieneRunState({
+          isRunning: true,
+          isCancelled: false,
+          mode,
+          items: workingItems.map((item) => ({ ...item })),
+          completedCount,
+          totalCount: targets.length,
+        });
+
+        try {
+          if (mode === 'archive') {
+            await api.archiveRepository(owner, repo, controller.signal);
+            if (isCurrentSession(requestSession)) {
+              useAppStore.setState((current) => ({
+                forks: current.forks.map((item) =>
+                  item.id === fork.id ? { ...item, archived: true } : item,
+                ),
+              }));
+            }
+          } else {
+            await api.deleteRepository(owner, repo, controller.signal);
+            if (isCurrentSession(requestSession)) {
+              useAppStore.setState((current) => ({
+                forks: current.forks.filter((item) => item.id !== fork.id),
+              }));
+            }
+          }
+          workingItems[i] = { ...workingItems[i], status: 'success' };
+          completedCount += 1;
+        } catch (error) {
+          if (isAbortError(error, controller.signal)) {
+            workingItems[i] = { ...workingItems[i], status: 'cancelled' };
+            break;
+          }
+          const permissionMissing = error instanceof GitHubRepositoryPermissionError;
+          const message = error instanceof Error ? error.message : String(error);
+          workingItems[i] = {
+            ...workingItems[i],
+            status: 'failed',
+            error: message,
+            permissionMissing,
+          };
+          completedCount += 1;
+        }
+
+        if (isCurrentSession(requestSession)) {
+          setHygieneRunState({
+            isRunning: true,
+            isCancelled: false,
+            mode,
+            items: workingItems.map((item) => ({ ...item })),
+            completedCount,
+            totalCount: targets.length,
+          });
+        }
+      }
+
+      if (hygieneControllerRef.current === controller) {
+        hygieneControllerRef.current = null;
+      }
+      if (!isCurrentSession(requestSession)) return;
+
+      const wasCancelled = hygieneCancelRequestedRef.current || controller.signal.aborted;
+      const successCount = workingItems.filter((item) => item.status === 'success').length;
+      const failedCount = workingItems.filter((item) => item.status === 'failed').length;
+
+      setHygieneRunState({
+        isRunning: false,
+        isCancelled: wasCancelled,
+        mode,
+        items: workingItems.map((item) => ({ ...item })),
+        completedCount,
+        totalCount: targets.length,
+      });
+
+      toast(
+        t('releases:forkHygiene.cleanup-summary-toast', {
+          success: successCount,
+          failed: failedCount,
+        }),
+        failedCount > 0 ? 'info' : 'success',
+      );
+    },
+    [captureSession, isCurrentSession, t, toast],
+  );
+
   return {
     ...state,
     organizations,
@@ -1126,8 +1561,14 @@ export const useForkTimelineActions = () => {
     setSyncModal,
     syncModalBranches,
     isFetchingBranches,
+    existingSyncPr,
+    isCheckingSyncPr,
+    isCreatingSyncPr,
+    createdSyncPr,
     isBatchSyncOpen,
     batchSyncState,
+    isHygieneModalOpen,
+    hygieneRunState,
     t,
     loadForksForOwner,
     handleRefresh: () => loadForksForOwner(activeForkOwner),
@@ -1138,10 +1579,15 @@ export const useForkTimelineActions = () => {
     retryLoadWorkflows,
     handleSyncUpstream,
     confirmSyncUpstream,
+    createSyncPr,
     openBatchSync,
     closeBatchSync,
     runSafeBatchSync,
     cancelSafeBatchSync,
+    openHygieneModal,
+    closeHygieneModal,
+    runHygieneCleanup,
+    cancelHygieneCleanup,
     handleRunWorkflow,
   };
 };

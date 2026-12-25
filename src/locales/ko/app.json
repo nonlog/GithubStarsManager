@@ -250,7 +250,8 @@
     "menu-releases": "풀어 주다",
     "menu-forks": "레플리카",
     "menu-subscription": "발견하다",
-    "menu-settings": "설정"
+    "menu-settings": "설정",
+    "settings-unsaved-changes": "설정에 저장되지 않은 변경 사항이 있습니다"
   },
   "listsPushIndicator": {
     "pushing-categories-to-lists": "카테고리를 GitHub 목록에 동기화"
@@ -499,7 +500,10 @@
   "similarViewBanner": {
     "viewing-similar-repositories-of": "보기",
     "text": "유사한 창고",
-    "reset": "다시 놓기"
+    "reset": "다시 놓기",
+    "finding-similar-repositories": "{{repo}}의 유사 저장소를 찾는 중…",
+    "failed-similar-repositories": "{{repo}}의 유사 저장소 검색에 실패했습니다",
+    "cancel-search": "검색 취소"
   },
   "sortAlgorithmTooltip": {
     "trending-repositories": "인기있는 창고",
@@ -1693,7 +1697,8 @@
     "switch-account-failed": "계정 전환에 실패했습니다. 다시 시도하세요.",
     "remove-account-failed": "계정 제거에 실패했습니다. 다시 시도하세요.",
     "reload-failed": "작업 공간을 새로 고치지 못했습니다. 다시 시도하세요.",
-    "remove-account-confirm-action": "계정 제거"
+    "remove-account-confirm-action": "계정 제거",
+    "danger-zone": "위험 영역"
   },
   "appShell": {
     "loading": "불러오는 중…",
@@ -1716,5 +1721,71 @@
   },
   "debugModeIndicator": {
     "disable-and-open-logs": "클릭하여 디버그 모드를 비활성화하고 로그 열기"
+  },
+  "smartViews": {
+    "sidebar-heading": "스마트 뷰",
+    "view-actions": "스마트 뷰 {{name}} 관리",
+    "rename": "이름 바꾸기",
+    "rename-title": "스마트 뷰 이름 바꾸기",
+    "rename-message": "이 스마트 뷰의 새 이름을 입력하세요:",
+    "renamed-toast": "스마트 뷰 이름을 \"{{name}}\"(으)로 변경했습니다",
+    "update-with-current": "현재 필터로 업데이트",
+    "updated-toast": "스마트 뷰 \"{{name}}\"을(를) 업데이트했습니다",
+    "delete": "뷰 삭제",
+    "delete-title": "스마트 뷰 삭제",
+    "delete-confirm": "스마트 뷰 \"{{name}}\"을(를) 삭제할까요? 저장소는 삭제되지 않습니다.",
+    "deleted-toast": "스마트 뷰 \"{{name}}\"을(를) 삭제했습니다",
+    "saved-toast": "스마트 뷰 \"{{name}}\"을(를) 저장했습니다",
+    "update-or-save-view": "뷰 업데이트 / 저장",
+    "save-as-view": "뷰로 저장",
+    "save-dialog-title": "스마트 뷰로 저장",
+    "save-dialog-hint": "현재 검색어, 분류, 필터 및 정렬 방식을 저장해 사이드바에서 한 번에 전환하세요.",
+    "active-view-modified": "현재 뷰 \"{{name}}\"의 필터가 변경되었습니다",
+    "update-current": "현재 뷰 업데이트",
+    "name-placeholder": "뷰 이름 (예: 활발한 Rust 도구)",
+    "cancel": "취소",
+    "save-new": "새로 저장"
+  },
+  "commandPalette": {
+    "title": "명령 팔레트",
+    "description": "전역 작업 실행, 뷰 전환, 스마트 뷰 열기, 저장소 및 Gist 이동을 빠르게 검색하세요.",
+    "placeholder": "명령, 스마트 뷰, 페이지, 저장소 또는 Gist 입력...",
+    "empty": "일치하는 명령 또는 항목이 없습니다",
+    "empty-hint": "다른 키워드를 입력하거나 검색어를 지워 보세요",
+    "clear-query": "검색 지우기",
+    "hint-navigate": "이동",
+    "hint-select": "실행",
+    "hint-close": "닫기",
+    "result-count_one": "{{count}}개 항목",
+    "result-count_other": "{{count}}개 항목",
+    "open-trigger": "명령 팔레트",
+    "group-actions": "작업",
+    "group-smart-views": "스마트 뷰",
+    "group-navigation": "탐색",
+    "group-repositories": "저장소",
+    "group-gists": "코드 조각 (Gists)",
+    "action-sync-stars": "스타 저장소 동기화",
+    "action-sync-stars-desc": "GitHub에서 최신 스타 변경 사항 가져오기",
+    "action-ai-analyze": "미분석 저장소 AI 분석 시작",
+    "action-ai-analyze-desc": "요약, 분류 및 태그를 일괄 생성",
+    "action-theme-light": "라이트 테마로 전환",
+    "action-theme-dark": "다크 테마로 전환",
+    "action-theme-system": "시스템 테마 따르기",
+    "action-switch-account": "GitHub 계정 전환",
+    "action-switch-account-desc": "계정 전환 메뉴 열기",
+    "current": "현재",
+    "nav-repositories": "스타 저장소",
+    "nav-gists": "Gist 관리",
+    "nav-releases": "릴리스",
+    "nav-forks": "포크",
+    "nav-discovery": "탐색 및 트렌드",
+    "nav-settings": "설정",
+    "settings-general": "일반 설정",
+    "settings-appearance": "외관 및 테마",
+    "settings-ai": "AI 모델 설정",
+    "settings-vector": "벡터 검색 설정",
+    "settings-sync": "동기화 및 백업",
+    "settings-network": "네트워크 및 프록시",
+    "settings-plugins": "플러그인"
   }
 }

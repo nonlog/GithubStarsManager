@@ -18,6 +18,9 @@ import type {
   ProxyConfig,
   RpcDownloadConfig,
   SearchFilters,
+  SmartView,
+  AiBatchDraftItem,
+  AiBatchUndoSnapshot,
   GitHubUser,
   Category,
   AssetFilter,
@@ -123,13 +126,32 @@ export interface AppActions {
   setMcpConfig: (config: Partial<McpServiceConfig>) => void;
 
   // Similar repositories view actions
-  enterSimilarView: (repos: Repository[], anchor: Repository) => void;
+  startSimilarView: (anchor: Repository, requestId: string) => void;
+  enterSimilarView: (repos: Repository[], anchor: Repository, requestId?: string) => void;
+  failSimilarView: (error: string, requestId?: string) => void;
   resetSimilarView: () => void;
   exitSimilarView: () => void;
 
   // Search actions
   setSearchFilters: (filters: Partial<SearchFilters>) => void;
   setSearchResults: (results: Repository[]) => void;
+  setSearchMatchReasons: (reasons: Record<number, string>) => void;
+  setShowSearchMatchReasons: (show: boolean) => void;
+
+  // Batch AI review & undo actions (runtime-only)
+  setAiBatchDrafts: (drafts: AiBatchDraftItem[]) => void;
+  setAiBatchReviewOpen: (open: boolean) => void;
+  updateAiBatchDraft: (
+    repoId: number,
+    updates: Partial<Pick<AiBatchDraftItem, 'selected' | 'selectedCategory'>>,
+  ) => void;
+  toggleAllAiBatchDrafts: (repoIds: number[], selected: boolean) => void;
+  commitAiBatchReview: (
+    patches: Array<{ id: number; patch: Partial<Repository> }>,
+    snapshot: AiBatchUndoSnapshot,
+  ) => void;
+  undoLastAiBatchReview: () => AiBatchUndoSnapshot | null;
+  clearAiBatchUndoHistory: () => void;
 
   // Release actions
   setReleases: (releases: Release[], options?: { allowEmpty?: boolean }) => void;
@@ -181,6 +203,13 @@ export interface AppActions {
   showDefaultCategory: (id: string) => void;
   setCategoryOrder: (order: string[]) => void;
   setCategoryMatchMode: (mode: 'legacy' | 'effective') => void;
+
+  // Smart View actions
+  addSmartView: (view: SmartView) => void;
+  updateSmartView: (id: string, updates: Partial<Omit<SmartView, 'id'>>) => void;
+  deleteSmartView: (id: string) => void;
+  reorderSmartViews: (orderedIds: string[]) => void;
+  setActiveSmartViewId: (id: string | null) => void;
 
   // Asset Filter actions
   addAssetFilter: (filter: AssetFilter) => void;

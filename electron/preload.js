@@ -57,16 +57,29 @@ if (process.isMainFrame && isTrustedPreloadLocation(window.location))
       },
       notifyResult: (payload) => ipcRenderer.invoke('deep-link:notifyResult', payload),
     },
+    releaseMonitor: {
+      updateConfig: (payload) => ipcRenderer.invoke('releaseMonitor:updateConfig', payload),
+      runNow: () => ipcRenderer.invoke('releaseMonitor:runNow'),
+      testWebhook: (channel) => ipcRenderer.invoke('releaseMonitor:testWebhook', channel),
+      onNewReleases: (listener) => {
+        if (typeof listener !== 'function') return () => {};
+        const handler = (_event, payload) => listener(payload);
+        ipcRenderer.on('releaseMonitor:onNewReleases', handler);
+        return () => ipcRenderer.removeListener('releaseMonitor:onNewReleases', handler);
+      },
+    },
     // 诊断日志桥：批量追加（invoke）与卸载前冲刷（send 单向，不 await）
     diagnostics: {
       append: (payload) => ipcRenderer.invoke('diagnostics:append', payload),
       flush: (payload) => ipcRenderer.send('diagnostics:flush', payload),
       read: (options) => ipcRenderer.invoke('diagnostics:read', options),
+      clear: (options) => ipcRenderer.invoke('diagnostics:clear', options),
       exportBundle: (payload) => ipcRenderer.invoke('diagnostics:exportBundle', payload),
     },
     mcp: {
       setConfig: (config) => ipcRenderer.invoke('mcp:setConfig', config),
       pushSnapshot: (snapshot) => ipcRenderer.invoke('mcp:pushSnapshot', snapshot),
+      patchSnapshot: (patch) => ipcRenderer.invoke('mcp:patchSnapshot', patch),
       start: () => ipcRenderer.invoke('mcp:start'),
       stop: () => ipcRenderer.invoke('mcp:stop'),
     },

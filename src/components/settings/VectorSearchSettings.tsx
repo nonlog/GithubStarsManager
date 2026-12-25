@@ -19,8 +19,6 @@ import {
   CircleX,
   RefreshCw,
   Square,
-  ChevronDown,
-  ChevronRight,
   Zap,
   Database,
   Clock,
@@ -66,6 +64,7 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
     updateEmbeddingConfig,
     setActiveEmbeddingConfig,
     setVectorSearchConfig,
+    setVectorSearchStatus,
   } = useAppStore(
     useShallow((state) => ({
       language: state.language,
@@ -78,6 +77,7 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
       updateEmbeddingConfig: state.updateEmbeddingConfig,
       setActiveEmbeddingConfig: state.setActiveEmbeddingConfig,
       setVectorSearchConfig: state.setVectorSearchConfig,
+      setVectorSearchStatus: state.setVectorSearchStatus,
     })),
   );
   const { toast } = useDialog();
@@ -91,6 +91,7 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
     testEmbedding,
     resetEmbeddingTest,
     testWorker,
+    resetWorkerTest,
     rebuildIndex,
     incrementalIndex,
     abortIndexing,
@@ -98,6 +99,7 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
 
   const activeConfig = embeddingConfigs.find((config) => config.id === activeEmbeddingConfig);
   const vectorLastSyncDate = parseValidDate(vectorSearchStatus?.lastSyncAt);
+  const savedEnabled = Boolean(vectorSearchConfig.enabled);
   const savedApiType: EmbeddingApiType = activeConfig?.apiType || 'openai';
   const savedBaseUrl = activeConfig?.baseUrl || '';
   const savedApiKey = activeConfig?.apiKey || '';
@@ -114,6 +116,7 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
   const savedEnableHyDE = vectorSearchConfig.enableHyDE ?? true;
   const savedEnableReranking = vectorSearchConfig.enableReranking ?? true;
 
+  const [formEnabled, setFormEnabled] = useState(savedEnabled);
   const [formApiType, setFormApiType] = useState<EmbeddingApiType>(savedApiType);
   const [formBaseUrl, setFormBaseUrl] = useState(savedBaseUrl);
   const [formApiKey, setFormApiKey] = useState(savedApiKey);
@@ -148,11 +151,20 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
   const [lastEmbeddingProbeSource, setLastEmbeddingProbeSource] = useState<
     'test' | 'detect' | null
   >(null);
-  const [showDeployGuide, setShowDeployGuide] = useState(false);
+  const [lastSuccessfulWorkerTest, setLastSuccessfulWorkerTest] = useState<{
+    workerUrl: string;
+    authToken: string;
+    vectorCount: number;
+    dimensions: number;
+  } | null>(null);
   const saveTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const isMountedRef = React.useRef(true);
   const probeEpochRef = React.useRef(0);
+  const workerProbeEpochRef = React.useRef(0);
   const previousActiveEmbeddingConfigRef = React.useRef(activeEmbeddingConfig);
+  const previousSavedWorkerRef = React.useRef(
+    `${vectorSearchConfig.workerUrl || ''}\u0000${vectorSearchConfig.authToken || ''}`,
+  );
 
   // Invalidate pending probes whenever a value that determines the embedding
   // response changes. Late responses must not apply to a different draft.
@@ -164,6 +176,12 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
     setLastEmbeddingProbeSource(null);
     resetEmbeddingTest();
   }, [resetEmbeddingTest]);
+
+  const invalidateWorkerProbe = React.useCallback(() => {
+    workerProbeEpochRef.current += 1;
+    setLastSuccessfulWorkerTest(null);
+    resetWorkerTest();
+  }, [resetWorkerTest]);
 
   const clearSaveTimer = React.useCallback(() => {
     if (saveTimerRef.current !== null) {
@@ -186,15 +204,23 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
       invalidateEmbeddingProbe();
     }
     if (activeConfig) {
-      setFormApiType(activeConfig.apiType);
-      setFormBaseUrl(activeConfig.baseUrl);
-      setFormApiKey(activeConfig.apiKey);
-      setFormModel(activeConfig.model);
-      setFormDimensions(activeConfig.dimensions);
-      setFormDimensionsInput(String(activeConfig.dimensions));
+      const nextApiType: EmbeddingApiType = activeConfig.apiType || 'openai';
+      const nextDimensions = activeConfig.dimensions || DEFAULT_EMBEDDING_DIMENSIONS.openai;
+      setFormApiType(nextApiType);
+      setFormBaseUrl(activeConfig.baseUrl || '');
+      setFormApiKey(activeConfig.apiKey || '');
+      setFormModel(activeConfig.model || '');
+      setFormDimensions(nextDimensions);
+      setFormDimensionsInput(String(nextDimensions));
     }
   }, [activeConfig, activeEmbeddingConfig, invalidateEmbeddingProbe]);
   React.useEffect(() => {
+    const nextSavedWorkerKey = `${vectorSearchConfig.workerUrl || ''}\u0000${vectorSearchConfig.authToken || ''}`;
+    if (previousSavedWorkerRef.current !== nextSavedWorkerKey) {
+      previousSavedWorkerRef.current = nextSavedWorkerKey;
+      invalidateWorkerProbe();
+    }
+    setFormEnabled(Boolean(vectorSearchConfig.enabled));
     setFormWorkerUrl(vectorSearchConfig.workerUrl || '');
     setFormAuthToken(vectorSearchConfig.authToken || '');
     setFormIndexMode(vectorSearchConfig.indexMode || 'readme');
@@ -214,6 +240,7 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
     setFormEnableHyDE(vectorSearchConfig.enableHyDE ?? true);
     setFormEnableReranking(vectorSearchConfig.enableReranking ?? true);
   }, [
+    vectorSearchConfig.enabled,
     vectorSearchConfig.workerUrl,
     vectorSearchConfig.authToken,
     vectorSearchConfig.indexMode,
@@ -224,6 +251,7 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
     vectorSearchConfig.searchTopK,
     vectorSearchConfig.enableHyDE,
     vectorSearchConfig.enableReranking,
+    invalidateWorkerProbe,
   ]);
 
   const parseDraftInt = (raw: string, fallback: number, min: number, max?: number): number => {
@@ -236,6 +264,7 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
   };
 
   const isDirty =
+    formEnabled !== savedEnabled ||
     formApiType !== savedApiType ||
     formBaseUrl !== savedBaseUrl ||
     formApiKey !== savedApiKey ||
@@ -313,6 +342,7 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
     }
 
     setVectorSearchConfig({
+      enabled: formEnabled,
       workerUrl: formWorkerUrl,
       authToken: formAuthToken,
       embeddingConfigId: savedEmbeddingId,
@@ -325,6 +355,30 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
       batchSize: nextBatchSize,
       embedConcurrency: nextEmbedConcurrency,
     });
+
+    const trimmedWorkerUrl = formWorkerUrl.trim();
+    const trimmedAuthToken = formAuthToken.trim();
+    const workerConnectionChanged =
+      trimmedWorkerUrl !== savedWorkerUrl.trim() || trimmedAuthToken !== savedAuthToken.trim();
+    if (
+      lastSuccessfulWorkerTest &&
+      lastSuccessfulWorkerTest.workerUrl === trimmedWorkerUrl &&
+      lastSuccessfulWorkerTest.authToken === trimmedAuthToken
+    ) {
+      setVectorSearchStatus({
+        connected: true,
+        vectorCount: lastSuccessfulWorkerTest.vectorCount,
+        dimensions: lastSuccessfulWorkerTest.dimensions,
+        ...(!workerConnectionChanged && vectorSearchStatus?.lastSyncAt
+          ? { lastSyncAt: vectorSearchStatus.lastSyncAt }
+          : {}),
+      });
+    } else if (workerConnectionChanged && vectorSearchStatus?.connected) {
+      setVectorSearchStatus({
+        ...vectorSearchStatus,
+        connected: false,
+      });
+    }
 
     clearSaveTimer();
     setSettingsSaved(true);
@@ -342,6 +396,8 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
     clearSaveTimer();
     setSettingsSaved(false);
     invalidateEmbeddingProbe();
+    invalidateWorkerProbe();
+    setFormEnabled(savedEnabled);
     setFormApiType(savedApiType);
     setFormBaseUrl(savedBaseUrl);
     setFormApiKey(savedApiKey);
@@ -383,14 +439,14 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
     batchSize: formBatchSize,
     embedConcurrency: formEmbedConcurrency,
   });
-  const handleTestEmbedding = () => {
-    probeEpochRef.current += 1;
-    setDetectingDimensions(false);
-    setDetectedInfo(null);
-    setLastEmbeddingProbeSource('test');
-    setDetectError(null);
-    return testEmbedding(draft());
-  };
+  const { isIndexing, phase, phaseDone, phaseTotal, result: indexResult } = vectorIndexingState;
+  const draftWorkerConflict = formWorkerUrl.trim()
+    ? findConflictingVectorProfile(formWorkerUrl)
+    : null;
+  const savedWorkerConflict = savedWorkerUrl.trim()
+    ? findConflictingVectorProfile(savedWorkerUrl)
+    : null;
+  const workerConflict = draftWorkerConflict || savedWorkerConflict;
   const canAutoDetect = Boolean(
     !detectingDimensions &&
     !testingEmbedding &&
@@ -398,6 +454,19 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
     formModel.trim() &&
     (formApiType === 'ollama' || formApiKey.trim()),
   );
+  const canTestEmbedding = canAutoDetect;
+  const canTestWorker = Boolean(
+    !testingWorker && formWorkerUrl.trim() && formAuthToken.trim() && !draftWorkerConflict,
+  );
+  const handleTestEmbedding = () => {
+    if (!canTestEmbedding) return;
+    probeEpochRef.current += 1;
+    setDetectingDimensions(false);
+    setDetectedInfo(null);
+    setLastEmbeddingProbeSource('test');
+    setDetectError(null);
+    return testEmbedding(draft());
+  };
   const handleAutoDetect = async () => {
     if (!canAutoDetect) return;
     const epoch = ++probeEpochRef.current;
@@ -429,23 +498,32 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
       }
     }
   };
-  const handleTestWorker = () => testWorker({ workerUrl: formWorkerUrl, authToken: formAuthToken });
+  const handleTestWorker = async () => {
+    if (!canTestWorker) return;
+    const epoch = ++workerProbeEpochRef.current;
+    const targetWorkerUrl = formWorkerUrl.trim();
+    const targetAuthToken = formAuthToken.trim();
+    const result = await testWorker({ workerUrl: formWorkerUrl, authToken: formAuthToken });
+    if (!isMountedRef.current || epoch !== workerProbeEpochRef.current) return;
+    if (result.success) {
+      setLastSuccessfulWorkerTest({
+        workerUrl: targetWorkerUrl,
+        authToken: targetAuthToken,
+        vectorCount: result.vectorCount,
+        dimensions: result.dimensions,
+      });
+    } else {
+      setLastSuccessfulWorkerTest(null);
+    }
+  };
   const handleRebuildIndex = () => rebuildIndex(draft());
   const handleIncrementalIndex = () => incrementalIndex(draft());
   const handleAbortIndexing = () => abortIndexing();
-  const { isIndexing, phase, phaseDone, phaseTotal, result: indexResult } = vectorIndexingState;
-  const draftWorkerConflict = formWorkerUrl.trim()
-    ? findConflictingVectorProfile(formWorkerUrl)
-    : null;
-  const savedWorkerConflict = savedWorkerUrl.trim()
-    ? findConflictingVectorProfile(savedWorkerUrl)
-    : null;
-  const workerConflict = draftWorkerConflict || savedWorkerConflict;
   const isSavedConfigComplete = Boolean(
     activeConfig &&
-    activeConfig.baseUrl.trim() &&
-    activeConfig.model.trim() &&
-    (activeConfig.apiType === 'ollama' || activeConfig.apiKey.trim()) &&
+    savedBaseUrl.trim() &&
+    savedModel.trim() &&
+    (savedApiType === 'ollama' || savedApiKey.trim()) &&
     savedWorkerUrl.trim() &&
     savedAuthToken.trim() &&
     !savedWorkerConflict,
@@ -531,8 +609,8 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
             description={t('vectorSearchSettings.when-enabled-ai-search-will-use-vector-retrieval')}
           >
             <Switch
-              checked={vectorSearchConfig.enabled}
-              onCheckedChange={(enabled) => setVectorSearchConfig({ enabled })}
+              checked={formEnabled}
+              onCheckedChange={setFormEnabled}
               aria-label={t('vectorSearchSettings.enable-vector-search')}
             />
           </SettingsRow>
@@ -652,7 +730,11 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
         {indexResult && (
           <Alert
             variant={
-              indexResult.errors > 0 && indexResult.indexed === 0 ? 'destructive' : 'default'
+              indexResult.errors > 0
+                ? indexResult.indexed === 0
+                  ? 'destructive'
+                  : 'warning'
+                : 'default'
             }
           >
             <AlertDescription>
@@ -686,7 +768,7 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
                   <Button
                     key={apiType}
                     type="button"
-                    variant={isSelected ? 'primary' : 'outline'}
+                    variant="outline"
                     size="sm"
                     onClick={() => {
                       const dimensions = DEFAULT_EMBEDDING_DIMENSIONS[apiType];
@@ -696,6 +778,11 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
                       invalidateEmbeddingProbe();
                     }}
                     aria-pressed={isSelected}
+                    className={
+                      isSelected
+                        ? 'border-primary/50 bg-fill-selected text-accent-text hover:bg-fill-selected'
+                        : undefined
+                    }
                   >
                     {t(embeddingApiTypeLabelKey(apiType))}
                   </Button>
@@ -744,6 +831,7 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
             </label>
             <PasswordInput
               id="embedding-api-key"
+              autoComplete="new-password"
               value={formApiKey}
               onChange={(e) => {
                 setFormApiKey(e.target.value);
@@ -850,12 +938,10 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
-              variant="primary"
+              variant="outline"
               size="md"
               onClick={handleTestEmbedding}
-              disabled={
-                testingEmbedding || detectingDimensions || !formBaseUrl.trim() || !formModel.trim()
-              }
+              disabled={!canTestEmbedding}
             >
               {testingEmbedding && lastEmbeddingProbeSource === 'test' ? (
                 <LoaderCircle className="size-4 animate-spin" />
@@ -903,6 +989,7 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
                 onChange={(e) => {
                   setFormWorkerUrl(e.target.value);
                   validation.clearError('workerUrl');
+                  invalidateWorkerProbe();
                 }}
                 placeholder="https://github-stars-vectorize.your-name.workers.dev"
               />
@@ -918,8 +1005,12 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
             </label>
             <PasswordInput
               id="vectorize-auth-token"
+              autoComplete="new-password"
               value={formAuthToken}
-              onChange={(e) => setFormAuthToken(e.target.value)}
+              onChange={(e) => {
+                setFormAuthToken(e.target.value);
+                invalidateWorkerProbe();
+              }}
               placeholder={t('vectorSearchSettings.worker-authentication-token')}
               showLabel={t('vectorSearchSettings.show-auth-token')}
               hideLabel={t('vectorSearchSettings.hide-auth-token')}
@@ -929,10 +1020,10 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
           <div>
             <Button
               type="button"
-              variant="primary"
+              variant="outline"
               size="md"
               onClick={handleTestWorker}
-              disabled={testingWorker || !formWorkerUrl}
+              disabled={!canTestWorker}
             >
               {testingWorker ? (
                 <LoaderCircle className="size-4 animate-spin" />
@@ -1236,79 +1327,9 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
         </SettingsDisclosure>
       </SettingsSection>
 
-      <SettingsSection
-        title={t('vectorSearchSettings.delete-index')}
-        description={t('vectorSearchSettings.if-you-changed-the-embedding-model-different-dim')}
-      >
-        <SettingsCard className="space-y-3 p-3.5">
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="md"
-              onClick={async () => {
-                const cmd = 'npx wrangler vectorize delete github-stars';
-                try {
-                  await navigator.clipboard.writeText(cmd);
-                } catch (error) {
-                  console.warn('Failed to copy delete command:', error);
-                  toast(t('vectorSearchSettings.failed-to-copy-delete-command'), 'error');
-                }
-              }}
-            >
-              {t('vectorSearchSettings.copy-delete-command')}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="md"
-              onClick={async () => {
-                const cmd = `npx wrangler vectorize create github-stars --dimensions=${formDimensions} --metric=cosine`;
-                try {
-                  await navigator.clipboard.writeText(cmd);
-                } catch (error) {
-                  console.warn('Failed to copy create command:', error);
-                  toast(t('vectorSearchSettings.failed-to-copy-create-command'), 'error');
-                }
-              }}
-            >
-              {t('vectorSearchSettings.copy-create-command')}
-            </Button>
-          </div>
-          <p className="text-label-sm text-secondary">
-            {t('vectorSearchSettings.run-these-commands-in-the-cloudflare-worker-dire')}
-          </p>
-        </SettingsCard>
-      </SettingsSection>
-
       <SettingsSection title={t('vectorSearchSettings.deploy-guide')}>
-        <SettingsCard>
-          <div className="flex items-center justify-between px-3.5 py-2.5">
-            <span className="text-label font-medium text-foreground">
-              {t('vectorSearchSettings.deploy-guide')}
-            </span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={() => setShowDeployGuide(!showDeployGuide)}
-              aria-expanded={showDeployGuide}
-              aria-controls="vector-deploy-guide"
-              aria-label={t('vectorSearchSettings.toggle-deploy-guide')}
-            >
-              {showDeployGuide ? (
-                <ChevronDown className="size-4 text-secondary" />
-              ) : (
-                <ChevronRight className="size-4 text-secondary" />
-              )}
-            </Button>
-          </div>
-
-          <div
-            id="vector-deploy-guide"
-            hidden={!showDeployGuide}
-            className="space-y-4 border-t border-subtle px-3.5 py-3.5 text-label-sm text-secondary"
-          >
+        <SettingsDisclosure title={t('vectorSearchSettings.deploy-guide')}>
+          <div className="space-y-4 text-label-sm text-secondary">
             <Tabs defaultValue="one-click" className="w-full">
               <TabsList className="mb-3 grid w-full grid-cols-2">
                 <TabsTrigger value="one-click">
@@ -1334,6 +1355,10 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
                           toast(t('vectorSearchSettings.copied'), 'info');
                         } catch (error) {
                           console.warn('Failed to copy deploy command:', error);
+                          toast(
+                            t('services:vectorSearchSettings.failed-to-copy-deploy-command'),
+                            'error',
+                          );
                         }
                       }}
                       size="sm"
@@ -1449,6 +1474,53 @@ export const VectorSearchSettings: React.FC<VectorSearchSettingsProps> = ({ t })
               </a>
             </p>
           </div>
+        </SettingsDisclosure>
+      </SettingsSection>
+
+      <SettingsSection
+        title={t('vectorSearchSettings.delete-index')}
+        description={t('vectorSearchSettings.if-you-changed-the-embedding-model-different-dim')}
+      >
+        <SettingsCard className="space-y-3 p-3.5">
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="md"
+              onClick={async () => {
+                const cmd = 'npx wrangler vectorize delete github-stars';
+                try {
+                  await navigator.clipboard.writeText(cmd);
+                  toast(t('vectorSearchSettings.copied'), 'info');
+                } catch (error) {
+                  console.warn('Failed to copy delete command:', error);
+                  toast(t('vectorSearchSettings.failed-to-copy-delete-command'), 'error');
+                }
+              }}
+            >
+              {t('vectorSearchSettings.copy-delete-command')}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="md"
+              onClick={async () => {
+                const cmd = `npx wrangler vectorize create github-stars --dimensions=${formDimensions} --metric=cosine`;
+                try {
+                  await navigator.clipboard.writeText(cmd);
+                  toast(t('vectorSearchSettings.copied'), 'info');
+                } catch (error) {
+                  console.warn('Failed to copy create command:', error);
+                  toast(t('vectorSearchSettings.failed-to-copy-create-command'), 'error');
+                }
+              }}
+            >
+              {t('vectorSearchSettings.copy-create-command')}
+            </Button>
+          </div>
+          <p className="text-label-sm text-secondary">
+            {t('vectorSearchSettings.run-these-commands-in-the-cloudflare-worker-dire')}
+          </p>
         </SettingsCard>
       </SettingsSection>
 

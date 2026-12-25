@@ -250,7 +250,8 @@
     "menu-releases": "liberar",
     "menu-forks": "réplica",
     "menu-subscription": "Descubrir",
-    "menu-settings": "configuración"
+    "menu-settings": "configuración",
+    "settings-unsaved-changes": "Cambios sin guardar en Ajustes"
   },
   "listsPushIndicator": {
     "pushing-categories-to-lists": "Sincronizar categorías con la lista de GitHub"
@@ -499,7 +500,10 @@
   "similarViewBanner": {
     "viewing-similar-repositories-of": "Visita",
     "text": "almacenes similares",
-    "reset": "reiniciar"
+    "reset": "reiniciar",
+    "finding-similar-repositories": "Buscando repositorios similares a {{repo}}…",
+    "failed-similar-repositories": "Error al buscar repositorios similares a {{repo}}",
+    "cancel-search": "Cancelar búsqueda"
   },
   "sortAlgorithmTooltip": {
     "trending-repositories": "Almacén popular",
@@ -1693,7 +1697,8 @@
     "switch-account-failed": "No se pudo cambiar de cuenta. Inténtalo de nuevo.",
     "remove-account-failed": "No se pudo eliminar la cuenta. Inténtalo de nuevo.",
     "reload-failed": "No se pudo recargar el espacio de trabajo. Inténtalo de nuevo.",
-    "remove-account-confirm-action": "Eliminar cuenta"
+    "remove-account-confirm-action": "Eliminar cuenta",
+    "danger-zone": "Zona de peligro"
   },
   "appShell": {
     "loading": "Cargando…",
@@ -1716,5 +1721,71 @@
   },
   "debugModeIndicator": {
     "disable-and-open-logs": "Haz clic para desactivar el modo de depuración y abrir los registros"
+  },
+  "smartViews": {
+    "sidebar-heading": "Vistas inteligentes",
+    "view-actions": "Administrar vista inteligente {{name}}",
+    "rename": "Renombrar",
+    "rename-title": "Renombrar vista inteligente",
+    "rename-message": "Introduce un nuevo nombre para esta vista inteligente:",
+    "renamed-toast": "Vista renombrada a «{{name}}»",
+    "update-with-current": "Actualizar con filtros actuales",
+    "updated-toast": "Vista inteligente «{{name}}» actualizada",
+    "delete": "Eliminar vista",
+    "delete-title": "Eliminar vista inteligente",
+    "delete-confirm": "¿Eliminar la vista inteligente «{{name}}»? No se eliminará ningún repositorio.",
+    "deleted-toast": "Vista inteligente «{{name}}» eliminada",
+    "saved-toast": "Vista inteligente «{{name}}» guardada",
+    "update-or-save-view": "Actualizar / Guardar vista",
+    "save-as-view": "Guardar como vista",
+    "save-dialog-title": "Guardar como vista inteligente",
+    "save-dialog-hint": "Guarda la búsqueda, categoría, filtros y orden actuales para abrirlos en un clic desde la barra lateral.",
+    "active-view-modified": "Los filtros cambiaron respecto a la vista «{{name}}»",
+    "update-current": "Actualizar actual",
+    "name-placeholder": "Nombre de la vista (p. ej., Herramientas Rust activas)",
+    "cancel": "Cancelar",
+    "save-new": "Guardar nueva"
+  },
+  "commandPalette": {
+    "title": "Paleta de comandos",
+    "description": "Busca y ejecuta acciones globales, cambia de vista, abre vistas inteligentes o salta a repositorios y Gists.",
+    "placeholder": "Escribe un comando, vista inteligente, página, repositorio o Gist...",
+    "empty": "No se encontraron comandos ni elementos",
+    "empty-hint": "Prueba con otra palabra clave o borra el filtro de búsqueda",
+    "clear-query": "Limpiar búsqueda",
+    "hint-navigate": "Navegar",
+    "hint-select": "Ejecutar",
+    "hint-close": "Cerrar",
+    "result-count_one": "{{count}} elemento",
+    "result-count_other": "{{count}} elementos",
+    "open-trigger": "Comandos",
+    "group-actions": "Acciones",
+    "group-smart-views": "Vistas inteligentes",
+    "group-navigation": "Navegación",
+    "group-repositories": "Repositorios",
+    "group-gists": "Fragmentos Gist",
+    "action-sync-stars": "Sincronizar repositorios con estrella",
+    "action-sync-stars-desc": "Obtener los últimos cambios de estrellas desde GitHub",
+    "action-ai-analyze": "Ejecutar análisis de IA en repos sin analizar",
+    "action-ai-analyze-desc": "Generar resúmenes, categorías y etiquetas en lote",
+    "action-theme-light": "Cambiar a tema claro",
+    "action-theme-dark": "Cambiar a tema oscuro",
+    "action-theme-system": "Usar tema del sistema",
+    "action-switch-account": "Cambiar cuenta de GitHub",
+    "action-switch-account-desc": "Abrir el menú de cambio de cuenta",
+    "current": "Actual",
+    "nav-repositories": "Repositorios con estrella",
+    "nav-gists": "Gestión de Gists",
+    "nav-releases": "Lanzamientos",
+    "nav-forks": "Bifurcaciones",
+    "nav-discovery": "Descubrimiento",
+    "nav-settings": "Ajustes",
+    "settings-general": "Ajustes generales",
+    "settings-appearance": "Apariencia",
+    "settings-ai": "Modelos de IA",
+    "settings-vector": "Búsqueda vectorial",
+    "settings-sync": "Sincronización y respaldo",
+    "settings-network": "Red y proxy",
+    "settings-plugins": "Complementos"
   }
 }

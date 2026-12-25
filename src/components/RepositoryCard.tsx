@@ -29,12 +29,18 @@ import {
   PackageOpen,
   MessageSquareText,
   RefreshCw,
+  StickyNote,
+  Link2,
+  Check,
 } from 'lucide-react';
 import { Repository, Category, type ReleaseSourceId } from '../types';
 import { formatReleaseSourceLabels } from '../utils/releaseSources';
 import { useAppStore } from '../store/useAppStore';
 import { isRepositoryCardFieldVisible } from '../utils/repositoryCardFields';
-import { normalizeRepositoryCardActions } from '../utils/repositoryCardActions';
+import {
+  normalizeRepositoryCardActions,
+  resolveRepositoryUrl,
+} from '../utils/repositoryCardActions';
 import {
   isPluginActionId,
   makePluginActionId,
@@ -54,6 +60,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
 import { NO_LICENSE_SENTINEL, normalizeLicense } from '../utils/licenseFilter';
 import { isArchivedRepository } from '../utils/repositoryHealth';
+import { formatNumber, getLanguageColor } from '../utils/repositoryDisplay';
 import { useRepositoryCardActions } from '../features/repositories/hooks/useRepositoryCardActions';
 import { useAIConfigStatus } from '../hooks/useAIConfigStatus';
 import type { AIConfigStatus } from '../utils/configGuards';
@@ -98,6 +105,64 @@ const LazyRepositoryReleaseSheet = React.lazy(() =>
   Promise.all([import('./RepositoryReleaseSheet'), loadDeferredLocaleForActiveLanguage()]).then(
     ([module]) => ({ default: module.RepositoryReleaseSheet }),
   ),
+);
+
+interface AnalysisFailedPopoverProps {
+  align: 'start' | 'end';
+  triggerLabel: string;
+  triggerAriaLabel: string;
+  errorMessage: string;
+  retryLabel: string;
+  isAnalyzing: boolean;
+  onRetry: () => void;
+  triggerClassName?: string;
+}
+
+const AnalysisFailedPopover: React.FC<AnalysisFailedPopoverProps> = ({
+  align,
+  triggerLabel,
+  triggerAriaLabel,
+  errorMessage,
+  retryLabel,
+  isAnalyzing,
+  onRetry,
+  triggerClassName,
+}) => (
+  <Popover>
+    <PopoverTrigger asChild>
+      <button
+        type="button"
+        onClick={(e) => e.stopPropagation()}
+        aria-label={triggerAriaLabel}
+        className={`inline-flex h-5 items-center gap-1 rounded-xs bg-destructive-tint px-1.5 text-label-sm font-medium text-destructive transition-colors hover:bg-destructive/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50${triggerClassName ? ` ${triggerClassName}` : ''}`}
+      >
+        <Bot className="size-3" aria-hidden="true" />
+        <span>{triggerLabel}</span>
+      </button>
+    </PopoverTrigger>
+    <PopoverContent
+      side="top"
+      align={align}
+      onClick={(e) => e.stopPropagation()}
+      className="w-72 max-w-xs p-2.5 text-label-sm text-secondary"
+    >
+      <p className="leading-relaxed whitespace-normal wrap-break-word">{errorMessage}</p>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={isAnalyzing}
+        onClick={(e) => {
+          e.stopPropagation();
+          onRetry();
+        }}
+        className="mt-2 h-7 w-full gap-1.5 text-label-sm"
+      >
+        <RefreshCw className={isAnalyzing ? 'size-3 animate-spin' : 'size-3'} aria-hidden="true" />
+        <span>{retryLabel}</span>
+      </Button>
+    </PopoverContent>
+  </Popover>
 );
 
 const ReadmeModalLoadingFallback: React.FC<{
@@ -193,6 +258,7 @@ interface RepositoryCardProps {
   repository: Repository;
   showAISummary?: boolean;
   searchQuery?: string;
+  matchReason?: string;
   isSelected?: boolean;
   onSelect?: (id: number) => void;
   selectionMode?: boolean;
@@ -264,7 +330,6 @@ interface OverflowActionRowProps {
   testId: string;
   className: string;
   visibleActionCount: number;
-  primaryActionCount: number;
   actionPreferences: RepositoryCardActionPreference[];
   selectionMode: boolean;
   onAskRepository?: (repository: Repository) => void;
@@ -284,7 +349,6 @@ interface OverflowActionRowProps {
   vectorSearchAvailable?: boolean;
   isFindingSimilar?: boolean;
   onFindSimilar?: () => void;
-  persistFindSimilarInMenu?: boolean;
   pluginActions: RegisteredPluginAction[];
   pluginActionRunsRef: React.RefObject<Map<string, PluginActionRun>>;
   runningPluginActionIds: Set<string>;
@@ -298,6 +362,8 @@ interface OverflowActionRowProps {
   onEdit: () => void;
   editButtonTitle: string;
   onViewReleases: () => void;
+  onCopyLink?: () => void | Promise<unknown>;
+  isLinkCopied?: boolean;
   onUnstar: () => void;
   menuAlign?: 'start' | 'end';
   onMenuPointerDownOutside?: (target: Node) => void;
@@ -309,7 +375,6 @@ const OverflowActionRow: React.FC<OverflowActionRowProps> = ({
   testId,
   className,
   visibleActionCount,
-  primaryActionCount,
   actionPreferences,
   selectionMode,
   onAskRepository,
@@ -329,7 +394,6 @@ const OverflowActionRow: React.FC<OverflowActionRowProps> = ({
   vectorSearchAvailable = false,
   isFindingSimilar = false,
   onFindSimilar,
-  persistFindSimilarInMenu = false,
   pluginActions,
   pluginActionRunsRef,
   runningPluginActionIds,
@@ -343,6 +407,8 @@ const OverflowActionRow: React.FC<OverflowActionRowProps> = ({
   onEdit,
   editButtonTitle,
   onViewReleases,
+  onCopyLink,
+  isLinkCopied = false,
   onUnstar,
   menuAlign = 'start',
   onMenuPointerDownOutside,
@@ -414,19 +480,20 @@ const OverflowActionRow: React.FC<OverflowActionRowProps> = ({
     }
   };
 
-  const availableActions = actionPreferences.filter((item) => item.id !== 'ask' || onAskRepository);
+  const availableActions = actionPreferences.filter(
+    (item) =>
+      (item.id !== 'ask' || Boolean(onAskRepository)) &&
+      (item.id !== 'findSimilar' || Boolean(vectorSearchAvailable && onFindSimilar)),
+  );
   const inlineCandidates = availableActions.filter((item) => item.visible);
   const inlineActionIds = inlineCandidates.slice(0, visibleActionCount).map((item) => item.id);
   const inlineActionSet = new Set(inlineActionIds);
   const overflowActionIds = availableActions
     .filter((item) => !inlineActionSet.has(item.id))
     .map((item) => item.id);
-  const showFindSimilarInMenu = Boolean(
-    vectorSearchAvailable &&
-    onFindSimilar &&
-    (persistFindSimilarInMenu || visibleActionCount < primaryActionCount),
-  );
-  const hasActionsAboveUnstar = overflowActionIds.length > 0 || showFindSimilarInMenu;
+  const hasActionsAboveUnstar = overflowActionIds.length > 0;
+  const showMoreButtonFindingSpinner =
+    isFindingSimilar && overflowActionIds.includes('findSimilar');
   const menuOpenProps = onActionsMenuOpenChange
     ? { open: isActionsMenuOpen, onOpenChange: onActionsMenuOpenChange }
     : {};
@@ -640,6 +707,73 @@ const OverflowActionRow: React.FC<OverflowActionRowProps> = ({
         <TooltipContent side="top">{t('repositoryCard.view-on-github-2')}</TooltipContent>
       </Tooltip>
     ),
+    copyLink: (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="inline-flex shrink-0">
+            <SelectionAwareButton
+              onClick={() => void onCopyLink?.()}
+              selectionMode={selectionMode}
+              className={
+                isLinkCopied
+                  ? 'bg-accent-tint text-accent-text hover:bg-accent-tint-strong'
+                  : mutedIconButtonClass
+              }
+              aria-label={
+                isLinkCopied
+                  ? t('repositoryCard.repository-link-copied')
+                  : t('repositoryCard.copy-repository-link')
+              }
+            >
+              {isLinkCopied ? (
+                <Check className="size-3.5" aria-hidden="true" />
+              ) : (
+                <Link2 className="size-3.5" aria-hidden="true" />
+              )}
+            </SelectionAwareButton>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent side="top">
+          {isLinkCopied
+            ? t('repositoryCard.repository-link-copied')
+            : t('repositoryCard.copy-repository-link')}
+        </TooltipContent>
+      </Tooltip>
+    ),
+    findSimilar: (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="inline-flex shrink-0">
+            <SelectionAwareButton
+              onClick={() => void onFindSimilar?.()}
+              disabled={isFindingSimilar}
+              aria-busy={isFindingSimilar || undefined}
+              selectionMode={selectionMode}
+              className={mutedIconButtonClass}
+              aria-label={
+                isFindingSimilar
+                  ? t('repositoryCard.finding-similar-repositories')
+                  : t('repositoryCard.find-similar-repositories')
+              }
+            >
+              {isFindingSimilar ? (
+                <LoaderCircle
+                  className="size-3.5 animate-spin text-accent-text"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Search className="size-3.5" aria-hidden="true" />
+              )}
+            </SelectionAwareButton>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent side="top">
+          {isFindingSimilar
+            ? t('repositoryCard.finding-similar-repositories')
+            : t('repositoryCard.find-similar-repositories')}
+        </TooltipContent>
+      </Tooltip>
+    ),
   };
   const menuActionNodes: Record<BuiltinRepositoryCardActionId, React.ReactNode> = {
     analyze: aiConfigStatus.isConfigured ? (
@@ -700,6 +834,30 @@ const OverflowActionRow: React.FC<OverflowActionRowProps> = ({
           <ExternalLink className="mr-2 h-3.5 w-3.5" />
           {t('repositoryCard.view-on-github')}
         </a>
+      </DropdownMenuItem>
+    ),
+    copyLink: (
+      <DropdownMenuItem onSelect={() => void onCopyLink?.()}>
+        {isLinkCopied ? (
+          <Check className="mr-2 h-3.5 w-3.5 text-accent-text" aria-hidden="true" />
+        ) : (
+          <Link2 className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+        )}
+        {isLinkCopied
+          ? t('repositoryCard.repository-link-copied')
+          : t('repositoryCard.copy-repository-link')}
+      </DropdownMenuItem>
+    ),
+    findSimilar: (
+      <DropdownMenuItem disabled={isFindingSimilar} onSelect={() => void onFindSimilar?.()}>
+        {isFindingSimilar ? (
+          <LoaderCircle className="mr-2 h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+        ) : (
+          <Search className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+        )}
+        {isFindingSimilar
+          ? t('repositoryCard.finding-similar-repositories')
+          : t('repositoryCard.find-similar-repositories')}
       </DropdownMenuItem>
     ),
   };
@@ -789,11 +947,19 @@ const OverflowActionRow: React.FC<OverflowActionRowProps> = ({
                   variant="ghost"
                   size="icon"
                   disabled={selectionMode}
+                  aria-busy={showMoreButtonFindingSpinner || undefined}
                   className={`size-control shrink-0 rounded-sm ${mutedIconButtonClass}`}
                   aria-label={t('repositoryCard.more-repository-actions')}
                   onClick={(event) => event.stopPropagation()}
                 >
-                  <Ellipsis className="size-3.5" />
+                  {showMoreButtonFindingSpinner ? (
+                    <LoaderCircle
+                      className="size-3.5 animate-spin text-accent-text"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Ellipsis className="size-3.5" />
+                  )}
                 </Button>
               </DropdownMenuTrigger>
             </span>
@@ -813,16 +979,6 @@ const OverflowActionRow: React.FC<OverflowActionRowProps> = ({
           {overflowActionIds.map((id) => (
             <React.Fragment key={id}>{renderMenuActionNode(id)}</React.Fragment>
           ))}
-          {showFindSimilarInMenu ? (
-            <DropdownMenuItem disabled={isFindingSimilar} onSelect={() => onFindSimilar?.()}>
-              {isFindingSimilar ? (
-                <LoaderCircle className="mr-2 h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Search className="mr-2 h-3.5 w-3.5" />
-              )}
-              {t('repositoryCard.find-similar-repositories')}
-            </DropdownMenuItem>
-          ) : null}
           {hasActionsAboveUnstar ? <DropdownMenuSeparator /> : null}
           {isArchived ? (
             <Tooltip>
@@ -871,6 +1027,7 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
   repository,
   showAISummary = true,
   searchQuery = '',
+  matchReason,
   isSelected = false,
   onSelect,
   selectionMode = false,
@@ -909,6 +1066,7 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
   const {
     analyze: handleAIAnalyze,
     findSimilar: handleFindSimilar,
+    copyLink: handleCopyLink,
     unstar: handleUnstar,
     toggleReleaseSubscription,
     isSubscribed,
@@ -918,6 +1076,7 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
     externalReleaseSources,
     isAnalyzing,
     isFindingSimilar,
+    isLinkCopied = false,
     isUnstarring: unstarring,
     isArchived: isArchivedFromActions,
     vectorSearchAvailable,
@@ -928,6 +1087,7 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
   const isArchived = isArchivedFromActions ?? isArchivedRepository(repository) === true;
 
   const [editModalOpen, setEditModalOpen] = useState(false);
+  const [editInitialSection, setEditInitialSection] = useState<'notes' | undefined>(undefined);
   const [readmeModalOpen, setReadmeModalOpen] = useState(false);
   const [releaseSheetOpen, setReleaseSheetOpen] = useState(false);
   const [showDragHint, setShowDragHint] = useState(false);
@@ -943,7 +1103,9 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
   const editModalOutsideDismissedAtRef = useRef<number | null>(null);
   const overflowActionRowRef = useRef<HTMLDivElement>(null);
   const availableActionPreferences = actionPreferences.filter(
-    (item) => item.id !== 'ask' || onAskRepository,
+    (item) =>
+      (item.id !== 'ask' || Boolean(onAskRepository)) &&
+      (item.id !== 'findSimilar' || Boolean(vectorSearchAvailable && handleFindSimilar)),
   );
   const primaryOverflowActionCount = availableActionPreferences.filter(
     (item) => item.visible,
@@ -1047,45 +1209,6 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
       }
     };
   }, []);
-
-  const formatNumber = (num: number) => {
-    if (num >= 1000000) return `${(num / 1000000).toFixed(1)}M`;
-    if (num >= 1000) return `${(num / 1000).toFixed(1)}K`;
-    return num.toString();
-  };
-
-  // 缓存语言颜色映射
-  const languageColors = useMemo(
-    () => ({
-      JavaScript: '#f1e05a',
-      TypeScript: '#3178c6',
-      Python: '#3572A5',
-      Java: '#b07219',
-      'C++': '#f34b7d',
-      C: '#555555',
-      'C#': '#239120',
-      Go: '#00ADD8',
-      Rust: '#dea584',
-      PHP: '#4F5D95',
-      Ruby: '#701516',
-      Swift: '#fa7343',
-      Kotlin: '#A97BFF',
-      Dart: '#00B4AB',
-      Shell: '#89e051',
-      HTML: '#e34c26',
-      CSS: '#1572B6',
-      Vue: '#4FC08D',
-      React: '#61DAFB',
-    }),
-    [],
-  );
-
-  const getLanguageColor = useCallback(
-    (language: string | null) => {
-      return languageColors[language as keyof typeof languageColors] || '#6b7280';
-    },
-    [languageColors],
-  );
 
   // 展示平台：优先 release 资产/仓库元数据的确定性识别，无信号时回退 ai_platforms
   const displayPlatforms = useRepositoryPlatforms(repository);
@@ -1464,14 +1587,13 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
   > = {
     actionRowRef: overflowActionRowRef,
     visibleActionCount: visibleOverflowActionCount,
-    primaryActionCount: primaryOverflowActionCount,
     actionPreferences,
     selectionMode,
     onAskRepository,
     repository,
     language,
     docsUrl,
-    githubUrl: repository.html_url,
+    githubUrl: resolveRepositoryUrl(repository),
     aiButtonTitle,
     isAnalyzing,
     isSubscribed,
@@ -1484,7 +1606,6 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
     vectorSearchAvailable,
     isFindingSimilar,
     onFindSimilar: handleFindSimilar,
-    persistFindSimilarInMenu: true,
     pluginActions: pluginActions.actions,
     pluginActionRunsRef,
     runningPluginActionIds,
@@ -1495,11 +1616,16 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
     aiConfigStatus,
     onAsk: onAskRepository ? () => onAskRepository(repository) : undefined,
     onToggleReleaseSubscription: toggleReleaseSubscription,
-    onEdit: () => setEditModalOpen(true),
+    onEdit: () => {
+      setEditInitialSection(undefined);
+      setEditModalOpen(true);
+    },
     editButtonTitle: displayContent.isCustomized
       ? t('repositoryCard.customized-edit-repository-info')
       : t('repositoryCard.edit-repository-info'),
     onViewReleases: () => setReleaseSheetOpen(true),
+    onCopyLink: handleCopyLink,
+    isLinkCopied,
     onUnstar: handleUnstar,
     onMenuPointerDownOutside: (target) => {
       if (cardRef.current?.contains(target)) {
@@ -1532,26 +1658,39 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
           className="size-7 rounded-sm shadow-elev-0"
         />
         <div className="app-repository-card-identity min-w-0 flex-1">
-          <h2 id={headingId} className="text-label-lg font-medium text-foreground">
-            <button
-              ref={primaryActionRef}
-              type="button"
-              tabIndex={isModalOpen ? -1 : 0}
-              aria-pressed={selectionMode ? isSelected : undefined}
-              onClick={(event) => {
-                event.stopPropagation();
-                if (isModalOpen) return;
-                if (selectionMode && onSelect) {
-                  onSelect(repository.id);
-                } else {
-                  setReadmeModalOpen(true);
-                }
-              }}
-              className="block w-full truncate rounded-xs text-left font-inherit text-inherit focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-raised"
+          <div className="flex min-w-0 items-center gap-1.5">
+            <h2
+              id={headingId}
+              className="min-w-0 truncate text-label-lg font-medium text-foreground"
             >
-              {highlightSearchTerm(repository.name, searchQuery)}
-            </button>
-          </h2>
+              <button
+                ref={primaryActionRef}
+                type="button"
+                tabIndex={isModalOpen ? -1 : 0}
+                aria-pressed={selectionMode ? isSelected : undefined}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  if (isModalOpen) return;
+                  if (selectionMode && onSelect) {
+                    onSelect(repository.id);
+                  } else {
+                    setReadmeModalOpen(true);
+                  }
+                }}
+                className="block w-full truncate rounded-xs text-left font-inherit text-inherit focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-raised"
+              >
+                {highlightSearchTerm(repository.name, searchQuery)}
+              </button>
+            </h2>
+            {repository.custom_alias?.trim() && (
+              <span
+                className="inline-flex h-5 max-w-[10rem] shrink-0 items-center truncate rounded-xs bg-accent-tint/80 px-1.5 text-caption font-medium text-accent-text"
+                title={repository.custom_alias}
+              >
+                {highlightSearchTerm(repository.custom_alias.trim(), searchQuery)}
+              </span>
+            )}
+          </div>
           <p className="app-repository-card-owner font-mono text-label-sm text-tertiary truncate">
             {repository.owner.login}
           </p>
@@ -1560,6 +1699,28 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
         {/* 拖拽按钮 - 右上角 - 手机和平板端隐藏 */}
         {viewMode === 'list' && (
           <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-1.5">
+            {repository.custom_notes?.trim() && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setEditInitialSection('notes');
+                      setEditModalOpen(true);
+                    }}
+                    className="inline-flex h-5 shrink-0 items-center gap-1 rounded-xs bg-accent-tint/70 px-1.5 text-label-sm font-medium text-accent-text transition-colors hover:bg-accent-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                    aria-label={t('repositoryCard.open-personal-notes')}
+                  >
+                    <StickyNote className="size-3" aria-hidden="true" />
+                    <span>{t('repositoryCard.notes-badge')}</span>
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="top" className="max-w-xs whitespace-pre-wrap">
+                  {repository.custom_notes.trim().slice(0, 180)}
+                </TooltipContent>
+              </Tooltip>
+            )}
             {displayContent.isCustomized && (
               <span className="inline-flex h-5 shrink-0 items-center gap-1 rounded-xs bg-fill-hover px-1.5 text-label-sm font-medium text-secondary">
                 <PenLine className="size-3" />
@@ -1567,47 +1728,21 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
               </span>
             )}
             {displayContent.isAnalysisFailed ? (
-              <Popover>
-                <PopoverTrigger asChild>
-                  <button
-                    type="button"
-                    onClick={(e) => e.stopPropagation()}
-                    aria-label={t('repositoryCard.ai-error-details')}
-                    className="inline-flex h-5 shrink-0 items-center gap-1 rounded-xs bg-destructive-tint px-1.5 text-label-sm font-medium text-destructive transition-colors hover:bg-destructive/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                  >
-                    <Bot className="size-3" aria-hidden="true" />
-                    <span>{t('repositoryCard.analysis-failed')}</span>
-                  </button>
-                </PopoverTrigger>
-                <PopoverContent
-                  side="top"
-                  align="end"
-                  onClick={(e) => e.stopPropagation()}
-                  className="w-72 max-w-xs p-2.5 text-label-sm text-secondary"
-                >
-                  <p className="leading-relaxed whitespace-normal wrap-break-word">
-                    {repository.analysis_error ||
-                      t('repositoryCard.ai-analysis-failed-please-check-ai-configuration')}
-                  </p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={isAnalyzing}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void handleAIAnalyze();
-                    }}
-                    className="mt-2 h-7 w-full gap-1.5 text-label-sm"
-                  >
-                    <RefreshCw
-                      className={isAnalyzing ? 'size-3 animate-spin' : 'size-3'}
-                      aria-hidden="true"
-                    />
-                    <span>{t('repositoryCard.retry-analysis')}</span>
-                  </Button>
-                </PopoverContent>
-              </Popover>
+              <AnalysisFailedPopover
+                align="end"
+                triggerLabel={t('repositoryCard.analysis-failed')}
+                triggerAriaLabel={t('repositoryCard.ai-error-details')}
+                errorMessage={
+                  repository.analysis_error ||
+                  t('repositoryCard.ai-analysis-failed-please-check-ai-configuration')
+                }
+                retryLabel={t('repositoryCard.retry-analysis')}
+                isAnalyzing={isAnalyzing}
+                onRetry={() => {
+                  void handleAIAnalyze();
+                }}
+                triggerClassName="shrink-0"
+              />
             ) : displayContent.isAnalyzed ? (
               <span className="inline-flex h-5 shrink-0 items-center gap-1 rounded-xs bg-accent-tint px-1.5 text-label-sm font-medium text-accent-text">
                 <Sparkles className="size-3" />
@@ -1679,7 +1814,7 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
             </Tooltip>
             {/* 弱气泡提示 */}
             {showDragHint && (
-              <div className="popover-styled motion-popover absolute top-full right-0 z-50 mt-1.5 whitespace-nowrap px-2.5 py-1.5 text-label-sm text-foreground">
+              <div className="popover-styled motion-popover absolute top-full right-0 z-dropdown mt-1.5 whitespace-nowrap px-2.5 py-1.5 text-label-sm text-foreground">
                 {t('repositoryCard.drag-me-to-left-sidebar')}
               </div>
             )}
@@ -1698,10 +1833,12 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
 
       {/* Description with shared Tooltip. Keep analysis status visible independently. */}
       {(showDescription ||
+        Boolean(matchReason) ||
         (viewMode === 'grid' &&
           (displayContent.isCustomized ||
             displayContent.isAnalysisFailed ||
-            displayContent.isAnalyzed))) && (
+            displayContent.isAnalyzed ||
+            Boolean(repository.custom_notes?.trim())))) && (
         <div className={viewMode === 'list' ? 'mb-2' : 'mt-2 mb-2'}>
           {showDescription && (
             <Tooltip>
@@ -1723,12 +1860,52 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
             </Tooltip>
           )}
 
+          {matchReason && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <div
+                  data-testid="repo-match-reason"
+                  className="mt-1.5 flex items-center gap-1.5 rounded-xs bg-accent-tint/50 px-2 py-0.5 text-caption text-accent-text"
+                >
+                  <Sparkles className="size-3 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{matchReason}</span>
+                </div>
+              </TooltipTrigger>
+              <TooltipContent side="top" align="start" className="max-w-sm whitespace-normal">
+                {matchReason}
+              </TooltipContent>
+            </Tooltip>
+          )}
+
           {/* Restrained Status Indicators */}
           {viewMode === 'grid' &&
             (displayContent.isCustomized ||
               displayContent.isAnalysisFailed ||
-              displayContent.isAnalyzed) && (
+              displayContent.isAnalyzed ||
+              Boolean(repository.custom_notes?.trim())) && (
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                {repository.custom_notes?.trim() && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditInitialSection('notes');
+                          setEditModalOpen(true);
+                        }}
+                        className="inline-flex h-5 items-center gap-1 rounded-xs bg-accent-tint/70 px-1.5 text-label-sm font-medium text-accent-text transition-colors hover:bg-accent-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                        aria-label={t('repositoryCard.open-personal-notes')}
+                      >
+                        <StickyNote className="size-3" aria-hidden="true" />
+                        <span>{t('repositoryCard.notes-badge')}</span>
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="top" className="max-w-xs whitespace-pre-wrap">
+                      {repository.custom_notes.trim().slice(0, 180)}
+                    </TooltipContent>
+                  </Tooltip>
+                )}
                 {displayContent.isCustomized && (
                   <Tooltip>
                     <TooltipTrigger asChild>
@@ -1743,47 +1920,20 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
                   </Tooltip>
                 )}
                 {displayContent.isAnalysisFailed ? (
-                  <Popover>
-                    <PopoverTrigger asChild>
-                      <button
-                        type="button"
-                        onClick={(e) => e.stopPropagation()}
-                        aria-label={t('repositoryCard.ai-error-details')}
-                        className="inline-flex h-5 items-center gap-1 rounded-xs bg-destructive-tint px-1.5 text-label-sm font-medium text-destructive transition-colors hover:bg-destructive/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                      >
-                        <Bot className="size-3" aria-hidden="true" />
-                        <span>{t('repositoryCard.failed')}</span>
-                      </button>
-                    </PopoverTrigger>
-                    <PopoverContent
-                      side="top"
-                      align="start"
-                      onClick={(e) => e.stopPropagation()}
-                      className="w-72 max-w-xs p-2.5 text-label-sm text-secondary"
-                    >
-                      <p className="leading-relaxed whitespace-normal wrap-break-word">
-                        {repository.analysis_error ||
-                          t('repositoryCard.ai-analysis-failed-please-check-ai-configuration')}
-                      </p>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={isAnalyzing}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleAIAnalyze();
-                        }}
-                        className="mt-2 h-7 w-full gap-1.5 text-label-sm"
-                      >
-                        <RefreshCw
-                          className={isAnalyzing ? 'size-3 animate-spin' : 'size-3'}
-                          aria-hidden="true"
-                        />
-                        <span>{t('repositoryCard.retry-analysis')}</span>
-                      </Button>
-                    </PopoverContent>
-                  </Popover>
+                  <AnalysisFailedPopover
+                    align="start"
+                    triggerLabel={t('repositoryCard.failed')}
+                    triggerAriaLabel={t('repositoryCard.ai-error-details')}
+                    errorMessage={
+                      repository.analysis_error ||
+                      t('repositoryCard.ai-analysis-failed-please-check-ai-configuration')
+                    }
+                    retryLabel={t('repositoryCard.retry-analysis')}
+                    isAnalyzing={isAnalyzing}
+                    onRetry={() => {
+                      void handleAIAnalyze();
+                    }}
+                  />
                 ) : displayContent.isAnalyzed ? (
                   displayContent.analyzedAt ? (
                     <Tooltip>
@@ -1980,17 +2130,24 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
                 <LazyOverlayFallback
                   variant="dialog"
                   title={t('common:overlayLoading.loading-editor')}
-                  onClose={() => setEditModalOpen(false)}
+                  onClose={() => {
+                    setEditModalOpen(false);
+                    setEditInitialSection(undefined);
+                  }}
                   onPointerDownOutside={() => handleEditModalOutsideDismiss()}
                 />
               }
             >
               <LazyRepositoryEditModal
                 isOpen={editModalOpen}
-                onClose={() => setEditModalOpen(false)}
+                onClose={() => {
+                  setEditModalOpen(false);
+                  setEditInitialSection(undefined);
+                }}
                 onOutsideDismiss={handleEditModalOutsideDismiss}
                 repository={repository}
                 showAISummary={showAISummary}
+                initialSection={editInitialSection}
               />
             </Suspense>
           </ErrorBoundary>,
@@ -2097,6 +2254,8 @@ export const RepositoryCard = React.memo(RepositoryCardComponent, (prevProps, ne
 
   return (
     prevProps.repository.id === nextProps.repository.id &&
+    prevProps.repository.full_name === nextProps.repository.full_name &&
+    prevProps.repository.html_url === nextProps.repository.html_url &&
     prevProps.repository.analyzed_at === nextProps.repository.analyzed_at &&
     prevProps.repository.analysis_failed === nextProps.repository.analysis_failed &&
     prevProps.repository.analysis_error === nextProps.repository.analysis_error &&
@@ -2104,6 +2263,8 @@ export const RepositoryCard = React.memo(RepositoryCardComponent, (prevProps, ne
     prevProps.repository.ai_tags === nextProps.repository.ai_tags &&
     prevProps.repository.ai_platforms === nextProps.repository.ai_platforms &&
     prevProps.repository.custom_description === nextProps.repository.custom_description &&
+    prevProps.repository.custom_alias === nextProps.repository.custom_alias &&
+    prevProps.repository.custom_notes === nextProps.repository.custom_notes &&
     prevProps.repository.custom_tags === nextProps.repository.custom_tags &&
     prevProps.repository.description_display === nextProps.repository.description_display &&
     prevProps.repository.tags_display === nextProps.repository.tags_display &&
@@ -2119,6 +2280,7 @@ export const RepositoryCard = React.memo(RepositoryCardComponent, (prevProps, ne
     prevProps.repository.archived === nextProps.repository.archived &&
     prevProps.showAISummary === nextProps.showAISummary &&
     prevProps.searchQuery === nextProps.searchQuery &&
+    prevProps.matchReason === nextProps.matchReason &&
     prevProps.isSelected === nextProps.isSelected &&
     prevProps.selectionMode === nextProps.selectionMode &&
     prevProps.isExitingSelection === nextProps.isExitingSelection &&

@@ -19,6 +19,7 @@ import {
   Trash2,
   UserPlus,
   ArrowLeftRight,
+  Search,
 } from 'lucide-react';
 import { Button } from './ui/button';
 import { Avatar } from './ui/avatar';
@@ -26,6 +27,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -39,7 +41,17 @@ import { useDialog } from '../hooks/useDialog';
 import { useAccountProfiles } from '../hooks/useAccountProfiles';
 import type { ProfileEntry } from '../services/profileStorage';
 import { isElectron } from '../services/electronProxy';
+import { detectDevicePlatformSync } from '../utils/deviceTarget';
+import {
+  getSettingsDirtySnapshot,
+  requestLeaveSettingsIfDirty,
+  useSettingsDirtyState,
+} from './settings/SettingsDirtyContext';
 import { HeaderMenuId, AppState } from '../types';
+import {
+  COMMAND_PALETTE_OPEN_ACCOUNT_SWITCHER_EVENT,
+  OPEN_COMMAND_PALETTE_EVENT,
+} from '../features/command-palette/hooks/useGlobalCommandPalette';
 
 const LazyAddAccountModal = React.lazy(() =>
   import('./AddAccountModal').then((module) => ({ default: module.AddAccountModal })),
@@ -107,6 +119,8 @@ export const Header: React.FC = () => {
 
   const { confirm, toast } = useDialog();
   const resolveError = useUserFacingError();
+  const settingsDirty = useSettingsDirtyState();
+  const showSettingsDirtyDot = currentView === 'settings' && settingsDirty.isDirty;
   const {
     profiles,
     activeProfileId,
@@ -119,6 +133,20 @@ export const Header: React.FC = () => {
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [addAccountOpen, setAddAccountOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+
+  useEffect(() => {
+    const handleOpenAccountSwitcher = () => {
+      setAccountMenuOpen(true);
+    };
+    window.addEventListener(COMMAND_PALETTE_OPEN_ACCOUNT_SWITCHER_EVENT, handleOpenAccountSwitcher);
+    return () => {
+      window.removeEventListener(
+        COMMAND_PALETTE_OPEN_ACCOUNT_SWITCHER_EVENT,
+        handleOpenAccountSwitcher,
+      );
+    };
+  }, []);
   const [isLgViewport, setIsLgViewport] = useState(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia(LG_MEDIA_QUERY).matches
@@ -161,7 +189,7 @@ export const Header: React.FC = () => {
 
   const needsStoplightClearance = useMemo(() => {
     if (typeof window === 'undefined' || !isElectron()) return false;
-    const isMac = /mac/i.test(navigator.platform || navigator.userAgent);
+    const isMac = detectDevicePlatformSync() === 'macos';
     const hasInsetTitlebar =
       document.documentElement.dataset.titlebar === 'hidden-inset' ||
       document.documentElement.dataset.titlebar === 'hiddenInset';
@@ -197,15 +225,61 @@ export const Header: React.FC = () => {
     }
   };
 
+  const navigateToView = async (targetView: AppState['currentView'], targetLabel: string) => {
+    if (currentView === 'settings' && targetView !== 'settings' && settingsDirty.isDirty) {
+      const allowed = await requestLeaveSettingsIfDirty({
+        dialog: { confirm },
+        t,
+        targetLabel,
+      });
+      if (!allowed) return;
+    }
+    if (targetView === 'settings') {
+      setSettingsReturnView?.(null);
+    }
+    setCurrentView(targetView);
+  };
+
+  const requestSwitchAccount = async (profileId: string, displayName: string) => {
+    if (currentView === 'settings' && settingsDirty.isDirty) {
+      const allowed = await requestLeaveSettingsIfDirty({
+        dialog: { confirm },
+        t,
+        targetLabel: displayName,
+      });
+      if (!allowed) return;
+    }
+    try {
+      await switchAccount(profileId);
+    } catch (err) {
+      console.error('Failed to switch account:', err);
+      toast(
+        resolveError(err, {
+          fallback: t('accountSwitcher.switch-account-failed'),
+        }),
+        'error',
+      );
+    }
+  };
+
   const requestLogout = async () => {
     const confirmed = await confirm(
       t('header.logout-confirmation'),
       t('header.logout-only-clears-credentials-repositories-ai-a'),
       { type: 'warning' },
     );
-    if (confirmed) {
-      logout();
+    if (!confirmed) return;
+
+    if (currentView === 'settings' && getSettingsDirtySnapshot().isDirty) {
+      const allowed = await requestLeaveSettingsIfDirty({
+        dialog: { confirm },
+        t,
+        targetLabel: t('header.logout'),
+      });
+      if (!allowed) return;
     }
+
+    logout();
   };
 
   return (
@@ -235,23 +309,29 @@ export const Header: React.FC = () => {
                 {visibleMenus.map((menuItem) => {
                   const meta = MENU_META[menuItem.id];
                   const Icon = meta.icon;
+                  const label = t(`header.menu-${menuItem.id}`);
                   const isActive = currentView === menuItem.id;
+                  const hasDirtyDot = menuItem.id === 'settings' && showSettingsDirtyDot;
                   return (
                     <DropdownMenuItem
                       key={menuItem.id}
                       onSelect={() => {
                         const targetView = menuItem.id as AppState['currentView'];
-                        if (targetView === 'settings') {
-                          setSettingsReturnView?.(null);
-                        }
-                        setCurrentView(targetView);
                         setMobileMenuOpen(false);
+                        void navigateToView(targetView, label);
                       }}
                       aria-current={isActive ? 'page' : undefined}
                       className={isActive ? 'bg-fill-selected text-foreground' : undefined}
                     >
                       <Icon className="mr-2 size-4" />
-                      {t(`header.menu-${menuItem.id}`)}
+                      <span className="flex-1">{label}</span>
+                      {hasDirtyDot && (
+                        <span
+                          aria-label={t('header.settings-unsaved-changes')}
+                          title={t('header.settings-unsaved-changes')}
+                          className="ml-2 inline-block size-1.5 shrink-0 rounded-full bg-warning"
+                        />
+                      )}
                     </DropdownMenuItem>
                   );
                 })}
@@ -287,18 +367,19 @@ export const Header: React.FC = () => {
               const Icon = meta.icon;
               const label = t(`header.menu-${menuItem.id}`);
               const isActive = currentView === menuItem.id;
+              const hasDirtyDot = menuItem.id === 'settings' && showSettingsDirtyDot;
               const navButton = (
                 <button
                   type="button"
                   onClick={() => {
                     const targetView = menuItem.id as AppState['currentView'];
-                    if (targetView === 'settings') {
-                      setSettingsReturnView?.(null);
-                    }
-                    setCurrentView(targetView);
+                    void navigateToView(targetView, label);
                   }}
                   aria-pressed={isActive}
-                  aria-label={label}
+                  aria-label={
+                    hasDirtyDot ? `${label} (${t('header.settings-unsaved-changes')})` : label
+                  }
+                  title={hasDirtyDot ? t('header.settings-unsaved-changes') : undefined}
                   className={`motion-press inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-label font-medium select-none outline-none transition-colors duration-micro ease-out-subtle focus-visible:ring-2 focus-visible:ring-ring ${
                     isActive
                       ? 'bg-fill-selected text-foreground'
@@ -309,6 +390,13 @@ export const Header: React.FC = () => {
                     className={`size-3.5 shrink-0 ${isActive ? 'text-foreground' : 'text-tertiary'}`}
                   />
                   <span className="hidden lg:inline">{label}</span>
+                  {hasDirtyDot && (
+                    <span
+                      data-testid="settings-nav-dirty-dot"
+                      aria-hidden="true"
+                      className="inline-block size-1.5 shrink-0 rounded-full bg-warning"
+                    />
+                  )}
                 </button>
               );
 
@@ -327,6 +415,26 @@ export const Header: React.FC = () => {
 
           {/* User Actions */}
           <div className="titlebar-no-drag hd-btns flex items-center gap-1">
+            {/* Command Palette Trigger */}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => window.dispatchEvent(new CustomEvent(OPEN_COMMAND_PALETTE_EVENT))}
+                  aria-label={t('commandPalette.open-trigger')}
+                  className="hidden h-7 items-center gap-1.5 rounded-md border border-subtle bg-sunken/80 px-2 text-caption text-secondary hover:bg-fill-hover hover:text-foreground md:inline-flex"
+                >
+                  <Search className="size-3" aria-hidden="true" />
+                  <kbd className="font-mono text-caption text-tertiary">
+                    {detectDevicePlatformSync() === 'macos' ? '⌘K' : 'Ctrl+K'}
+                  </kbd>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{t('commandPalette.open-trigger')}</TooltipContent>
+            </Tooltip>
+
             {/* Theme Toggle */}
             <Tooltip>
               <TooltipTrigger asChild>
@@ -346,7 +454,7 @@ export const Header: React.FC = () => {
 
             {/* User Profile */}
             {user && (
-              <DropdownMenu>
+              <DropdownMenu open={accountMenuOpen} onOpenChange={setAccountMenuOpen}>
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
@@ -385,15 +493,7 @@ export const Header: React.FC = () => {
                             disabled={isSwitching || removingProfileIds.includes(profile.id)}
                             onSelect={() => {
                               if (!isCurrent) {
-                                void switchAccount(profile.id).catch((err) => {
-                                  console.error('Failed to switch account:', err);
-                                  toast(
-                                    resolveError(err, {
-                                      fallback: t('accountSwitcher.switch-account-failed'),
-                                    }),
-                                    'error',
-                                  );
-                                });
+                                void requestSwitchAccount(profile.id, displayName);
                               }
                             }}
                             className="flex items-center justify-between gap-2"
@@ -419,6 +519,9 @@ export const Header: React.FC = () => {
                       {menuProfiles.some((p) => p.id !== activeProfileId) && (
                         <>
                           <DropdownMenuSeparator />
+                          <DropdownMenuLabel className="text-caption font-medium text-destructive">
+                            {t('accountSwitcher.danger-zone')}
+                          </DropdownMenuLabel>
                           {menuProfiles
                             .filter((p) => p.id !== activeProfileId)
                             .map((profile) => {
@@ -430,8 +533,9 @@ export const Header: React.FC = () => {
                                   onSelect={() => {
                                     void requestRemoveProfile(profile.id, displayName);
                                   }}
+                                  className="text-destructive focus:bg-destructive-tint focus:text-destructive"
                                 >
-                                  <Trash2 className="mr-2 size-4" />
+                                  <Trash2 className="mr-2 size-4 text-destructive" />
                                   <span className="truncate">
                                     {t('accountSwitcher.remove-account')}: {displayName}
                                   </span>

@@ -80,6 +80,8 @@ export interface Repository {
   analysis_error?: string;
   subscribed_to_releases?: boolean;
   custom_description?: string;
+  custom_alias?: string;
+  custom_notes?: string;
   custom_tags?: string[];
   custom_category?: string;
   category_locked?: boolean;
@@ -384,12 +386,22 @@ export interface McpServiceConfig {
   token: string;
 }
 
+export type SimilarViewStatus = 'loading' | 'ready' | 'error';
+
 // 相似仓库视图状态：进入"查找相似仓库"后保存当前上下文，重置时恢复
 export interface SimilarViewState {
   active: boolean;
+  /** 视图阶段：loading=查找中，ready=结果就绪（缺省兼容历史结构），error=查找失败 */
+  status?: SimilarViewStatus;
+  /** 本次查找请求标识，用于防竞态并忽略过期回调 */
+  requestId?: string;
+  /** 锚点仓库快照，用于失败态直接重试 */
+  anchorRepo?: Repository;
   anchorRepoFullName: string; // 当前锚点仓库 full_name（横幅展示）
   anchorRepoName: string; // 锚点仓库名
   similarResults: Repository[]; // 相似结果，渲染用
+  /** 查找失败时的错误信息 */
+  error?: string | null;
   originalSearchResults: Repository[]; // 进入前的 searchResults 快照，重置恢复用
   originalSearchFilters: SearchFilters; // 进入前的 searchFilters 快照，重置恢复用
 }
@@ -553,6 +565,7 @@ export interface AccountWorkspace {
   hiddenDefaultCategoryIds: string[];
   categoryOrder: string[];
   defaultCategoryOverrides: Record<string, Partial<Category>>;
+  smartViews: SmartView[];
   categoryListIdMap: Record<string, string>;
   syncMode: SyncMode;
 }
@@ -616,6 +629,15 @@ export interface AppState {
   // Search
   searchFilters: SearchFilters;
   searchResults: Repository[];
+  /** 运行时 AI 搜索命中解释（不持久化，随新查询或重置清空） */
+  searchMatchReasons: Record<number, string>;
+  /** 是否在仓库卡片中显示单行匹配理由（运行时态） */
+  showSearchMatchReasons: boolean;
+
+  // Batch AI review drafts & undo snapshots (runtime-only, cleared on account switch)
+  aiBatchDrafts: AiBatchDraftItem[];
+  aiBatchReviewOpen: boolean;
+  aiBatchUndoHistory: AiBatchUndoSnapshot[];
 
   // Releases
   releases: Release[];
@@ -630,6 +652,10 @@ export interface AppState {
   categoryOrder: string[]; // 新增：分类排序顺序
   collapsedSidebarCategoryCount: number; // 新增：折叠状态下显示的分类个数
   categoryMatchMode: CategoryMatchMode; // 分类匹配模式：按卡片展示标签（含自定义）或仅AI标签
+  /** 用户保存的侧边栏智能视图（归属 core 分片，多账号隔离） */
+  smartViews: SmartView[];
+  /** 当前激活的智能视图 ID（运行时态，不持久化） */
+  activeSmartViewId: string | null;
 
   // Asset Filters
   assetFilters: AssetFilter[]; // 新增：资源过滤器
@@ -763,6 +789,64 @@ export interface AppState {
   listsPush: ListsPushState;
   /** 分类 id → GitHub List id 的稳定映射（跨语言持久化，避免切换语言时重复建 list） */
   categoryListIdMap: Record<string, string>;
+}
+
+export interface SmartView {
+  id: string;
+  name: string;
+  icon: string;
+  categoryId: string;
+  filters: SearchFilters;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type AiBatchConfidenceLevel = 'high' | 'medium' | 'low';
+
+export interface AiBatchDraftItem {
+  repoId: number;
+  repoFullName: string;
+  repoName: string;
+  oldSummary?: string;
+  oldTags: string[];
+  oldPlatforms: string[];
+  oldCategory?: string;
+  categoryLocked: boolean;
+  suggestedSummary?: string;
+  suggestedTags: string[];
+  suggestedPlatforms: string[];
+  suggestedCategory?: string;
+  /** 用户在审核抽屉中手动微调后的目标分类（未修改时等于 suggestedCategory） */
+  selectedCategory?: string;
+  categoryChanged: boolean;
+  confidence: AiBatchConfidenceLevel;
+  confidenceReasonKey?: string;
+  selected: boolean;
+  analyzedAt: string;
+  failed?: boolean;
+  errorMessage?: string;
+}
+
+export interface AiBatchUndoSnapshotEntry {
+  repoId: number;
+  before: Pick<
+    Repository,
+    | 'ai_summary'
+    | 'ai_tags'
+    | 'ai_platforms'
+    | 'custom_category'
+    | 'category_locked'
+    | 'analyzed_at'
+    | 'analysis_failed'
+    | 'analysis_error'
+  >;
+}
+
+export interface AiBatchUndoSnapshot {
+  id: string;
+  createdAt: string;
+  affectedCount: number;
+  entries: AiBatchUndoSnapshotEntry[];
 }
 
 export interface ListsPushState {
