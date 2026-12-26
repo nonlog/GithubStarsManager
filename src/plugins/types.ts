@@ -167,8 +167,7 @@ export interface ElectronPluginAPI {
     exporterId: string;
     repositories: Repository[];
   }) => Promise<
-    | { success: true; result: { content: string; fileName: string; mimeType: string } }
-    | { success: false; error: PluginError }
+    { success: true; result: PluginExporterResult } | { success: false; error: PluginError }
   >;
   getPage: (
     pluginId: string,
@@ -226,4 +225,16 @@ export interface RegisteredReleaseProcessor {
   pluginId: string;
   pluginName: string;
   canDownload: boolean;
+}
+
+export interface PluginExporterFile {
+  relativePath: string;
+  content: string;
+}
+
+export interface PluginExporterResult {
+  content: string;
+  fileName: string;
+  mimeType: string;
+  files?: PluginExporterFile[];
 }

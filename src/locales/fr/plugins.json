@@ -90,5 +90,22 @@
     "allow-plugin-web-search": "Autoriser la recherche de réseaux de plug-ins ?",
     "search-query": "Termes de recherche :",
     "send-search-query": "Envoyer des termes de recherche"
+  },
+  "pluginSettingsPanel": {
+    "sources-save-failed": "Échec de l’enregistrement de la source de plugins",
+    "sources-remove-failed": "Échec de la suppression de la source de plugins",
+    "marketplace-busy-banner": "Installation ou mise à jour de {{name}}… Veuillez patienter.",
+    "marketplace-hidden-zero-match-sources_one": "{{count}} source sans résultat masquée",
+    "marketplace-hidden-zero-match-sources_other": "{{count}} sources sans résultat masquées",
+    "marketplace-show-zero-match-sources": "Afficher",
+    "marketplace-hide-zero-match-sources": "Masquer"
+  },
+  "knowledgeBaseExport": {
+    "protocol-title": "Plugins d’exportation et permissions",
+    "protocol-description": "Plugins d’exportation intégrés et installés accédant aux métadonnées et notes personnelles.",
+    "run-export": "Exporter",
+    "export-success": "{{fileName}} exporté",
+    "export-failed": "Échec de l’exportation du plugin",
+    "no-repositories": "Aucun dépôt disponible pour l’exportation."
   }
 }

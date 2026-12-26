@@ -90,5 +90,22 @@
     "allow-plugin-web-search": "允许插件联网搜索？",
     "search-query": "搜索词：",
     "send-search-query": "发送搜索词"
+  },
+  "pluginSettingsPanel": {
+    "sources-save-failed": "保存插件源失败",
+    "sources-remove-failed": "删除插件源失败",
+    "marketplace-busy-banner": "正在安装或更新 {{name}}，完成前请勿关闭窗口…",
+    "marketplace-hidden-zero-match-sources_one": "已折叠 {{count}} 个无匹配结果的插件源",
+    "marketplace-hidden-zero-match-sources_other": "已折叠 {{count}} 个无匹配结果的插件源",
+    "marketplace-show-zero-match-sources": "展开查看",
+    "marketplace-hide-zero-match-sources": "收起"
+  },
+  "knowledgeBaseExport": {
+    "protocol-title": "导出插件协议与权限",
+    "protocol-description": "已安装的导出插件列表，支持按需授权读取个人笔记并导出为对应格式。",
+    "run-export": "导出",
+    "export-success": "已导出 {{fileName}}",
+    "export-failed": "插件导出失败",
+    "no-repositories": "暂无可导出的仓库。"
   }
 }

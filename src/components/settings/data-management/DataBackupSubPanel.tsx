@@ -1,8 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { TriangleAlert, Download, LoaderCircle, Upload } from 'lucide-react';
+import { Package, ShieldCheck, TriangleAlert, Download, LoaderCircle, Upload } from 'lucide-react';
 import type { TranslateFn } from '../../../i18n/useT';
 import { formatDate, parseValidDate } from '../../../i18n/format';
 import { useAppStore } from '../../../store/useAppStore';
+import { useOptionalDialog } from '../../../hooks/useDialog';
+import {
+  usePluginExporters,
+  type RegisteredPluginExporter,
+} from '../../../plugins/hooks/usePluginExporters';
 import { Badge } from '../../ui/badge';
 import { Button } from '../../ui/button';
 import { Checkbox } from '../../ui/checkbox';
@@ -110,11 +115,55 @@ export const DataBackupSubPanel: React.FC<DataBackupSubPanelProps> = ({
   hideIncludeKeysToggle = false,
 }) => {
   const language = useAppStore((state) => state.language);
+  const repositories = useAppStore((state) => state.repositories);
+  const dialog = useOptionalDialog();
+  const toast = useCallback(
+    (message: string, type?: 'success' | 'error' | 'warning' | 'info') => {
+      dialog?.toast(message, type);
+    },
+    [dialog],
+  );
+  const { exporters: pluginExporters, runExporter } = usePluginExporters();
+  const [runningExporterKey, setRunningExporterKey] = useState<string | null>(null);
   const importPreviewExportDate = parseValidDate(importPreview.data?.exportDate);
   const [isDragOver, setIsDragOver] = useState(false);
   const [confirmingReplace, setConfirmingReplace] = useState(false);
   const [pendingImportMode, setPendingImportMode] = useState<'merge' | 'replace' | null>(null);
   const dragDepthRef = useRef(0);
+
+  const handleRunPluginExporter = useCallback(
+    async (exporter: RegisteredPluginExporter) => {
+      if (repositories.length === 0) {
+        toast(t('plugins:knowledgeBaseExport.no-repositories'), 'warning');
+        return;
+      }
+      const key = `${exporter.pluginId}:${exporter.id}`;
+      setRunningExporterKey(key);
+      try {
+        const operation = await runExporter(exporter, repositories);
+        if (!operation.success) {
+          toast(operation.error.message || t('plugins:knowledgeBaseExport.export-failed'), 'error');
+          return;
+        }
+        const blob = new Blob([operation.result.content], { type: operation.result.mimeType });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = operation.result.fileName;
+        anchor.click();
+        URL.revokeObjectURL(url);
+        toast(
+          t('plugins:knowledgeBaseExport.export-success', { fileName: operation.result.fileName }),
+          'success',
+        );
+      } catch {
+        toast(t('plugins:knowledgeBaseExport.export-failed'), 'error');
+      } finally {
+        setRunningExporterKey(null);
+      }
+    },
+    [repositories, runExporter, t, toast],
+  );
 
   useEffect(() => {
     setConfirmingReplace(false);
@@ -476,6 +525,72 @@ export const DataBackupSubPanel: React.FC<DataBackupSubPanelProps> = ({
           </SettingsCard>
         </div>
       </SettingsSection>
+
+      {pluginExporters.length > 0 && (
+        <SettingsSection title={t('plugins:knowledgeBaseExport.protocol-title')}>
+          <SettingsCard className="flex flex-col p-3.5" data-testid="plugin-exporters-card">
+            <div className="mb-3 flex items-center gap-2.5">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-sunken text-tertiary">
+                <Package className="size-4" />
+              </span>
+              <div className="min-w-0">
+                <h4 className="text-label font-medium text-foreground">
+                  {t('plugins:knowledgeBaseExport.protocol-title')}
+                </h4>
+                <p className="text-label-sm text-secondary">
+                  {t('plugins:knowledgeBaseExport.protocol-description')}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex-1 space-y-2">
+              {pluginExporters.map((exporter) => {
+                const exporterKey = `${exporter.pluginId}:${exporter.id}`;
+                const isRunning = runningExporterKey === exporterKey;
+                const hasPersonalRead = exporter.permissions.includes('repositories:personal-read');
+                return (
+                  <div
+                    key={exporterKey}
+                    className="flex items-start justify-between gap-2.5 rounded-md border border-subtle bg-sunken/40 p-2.5"
+                    data-testid={`plugin-exporter-${exporter.id}`}
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate text-label-sm font-medium text-foreground">
+                          {exporter.title}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 text-caption text-secondary">
+                        <span>{exporter.pluginName}</span>
+                        {hasPersonalRead && (
+                          <span className="inline-flex items-center gap-0.5 rounded-xs bg-fill-hover px-1.5 py-0.5 font-mono text-caption text-secondary">
+                            <ShieldCheck className="size-3 text-tertiary" />
+                            repositories:personal-read
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={isRunning || runningExporterKey !== null}
+                      onClick={() => void handleRunPluginExporter(exporter)}
+                    >
+                      {isRunning ? (
+                        <LoaderCircle className="size-3.5 animate-spin" />
+                      ) : (
+                        <Download className="size-3.5" />
+                      )}
+                      <span>{t('plugins:knowledgeBaseExport.run-export')}</span>
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          </SettingsCard>
+        </SettingsSection>
+      )}
 
       {importPreview.isOpen && importPreview.data && (
         <Dialog

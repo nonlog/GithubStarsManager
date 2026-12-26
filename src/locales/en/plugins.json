@@ -90,5 +90,22 @@
     "allow-plugin-web-search": "Allow plugin web search?",
     "search-query": "Search query:",
     "send-search-query": "Send search query"
+  },
+  "pluginSettingsPanel": {
+    "sources-save-failed": "Failed to save plugin source",
+    "sources-remove-failed": "Failed to remove plugin source",
+    "marketplace-busy-banner": "Installing or updating {{name}}… Please wait before closing.",
+    "marketplace-hidden-zero-match-sources_one": "{{count}} source has no matching plugins",
+    "marketplace-hidden-zero-match-sources_other": "{{count}} sources have no matching plugins",
+    "marketplace-show-zero-match-sources": "Show",
+    "marketplace-hide-zero-match-sources": "Hide"
+  },
+  "knowledgeBaseExport": {
+    "protocol-title": "Exporter Plugins & Permissions",
+    "protocol-description": "Built-in and installed exporter plugins that read repository metadata and personal notes.",
+    "run-export": "Export",
+    "export-success": "Exported {{fileName}}",
+    "export-failed": "Plugin export failed",
+    "no-repositories": "No repositories available to export."
   }
 }

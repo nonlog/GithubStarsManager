@@ -90,5 +90,22 @@
     "allow-plugin-web-search": "¿Permitir la búsqueda de red de complementos?",
     "search-query": "Términos de búsqueda:",
     "send-search-query": "Enviar términos de búsqueda"
+  },
+  "pluginSettingsPanel": {
+    "sources-save-failed": "No se pudo guardar la fuente de complementos",
+    "sources-remove-failed": "No se pudo eliminar la fuente de complementos",
+    "marketplace-busy-banner": "Instalando o actualizando {{name}}… Espere antes de cerrar.",
+    "marketplace-hidden-zero-match-sources_one": "{{count}} fuente sin resultados oculta",
+    "marketplace-hidden-zero-match-sources_other": "{{count}} fuentes sin resultados ocultas",
+    "marketplace-show-zero-match-sources": "Mostrar",
+    "marketplace-hide-zero-match-sources": "Ocultar"
+  },
+  "knowledgeBaseExport": {
+    "protocol-title": "Complementos de exportación y permisos",
+    "protocol-description": "Complementos integrados e instalados que leen metadatos y notas personales.",
+    "run-export": "Exportar",
+    "export-success": "{{fileName}} exportado",
+    "export-failed": "Error en la exportación del complemento",
+    "no-repositories": "No hay repositorios disponibles para exportar."
   }
 }

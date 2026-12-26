@@ -90,5 +90,22 @@
     "allow-plugin-web-search": "プラグインのネットワーク検索を許可しますか?",
     "search-query": "検索語:",
     "send-search-query": "検索語を送信する"
+  },
+  "pluginSettingsPanel": {
+    "sources-save-failed": "プラグインソースの保存に失敗しました",
+    "sources-remove-failed": "プラグインソースの削除に失敗しました",
+    "marketplace-busy-banner": "{{name}} をインストールまたは更新しています… 完了まで閉じないでください。",
+    "marketplace-hidden-zero-match-sources_one": "一致するプラグインがない {{count}} 件のソースを折りたたみました",
+    "marketplace-hidden-zero-match-sources_other": "一致するプラグインがない {{count}} 件のソースを折りたたみました",
+    "marketplace-show-zero-match-sources": "表示",
+    "marketplace-hide-zero-match-sources": "隠す"
+  },
+  "knowledgeBaseExport": {
+    "protocol-title": "エクスポータープラグインと権限",
+    "protocol-description": "リポジトリ情報と個人メモを読み取る組み込み・インストール済みエクスポーター。",
+    "run-export": "エクスポート",
+    "export-success": "{{fileName}} をエクスポートしました",
+    "export-failed": "プラグインのエクスポートに失敗しました",
+    "no-repositories": "エクスポート可能なリポジトリがありません。"
   }
 }

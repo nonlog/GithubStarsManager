@@ -256,7 +256,15 @@
     "mark-all-read-menu-item": "تحديد الكل كمقروء ({{count}})",
     "mark-read-scope-menu": "خيارات إضافية للتحديد كمقروء",
     "mark-filtered-read-hint": "يؤثر فقط على النتائج المصفّاة الحالية",
-    "mark-all-read-hint": "يمسح جميع المستودعات المشترَك بها"
+    "mark-all-read-hint": "يمسح جميع المستودعات المشترَك بها",
+    "refresh-progress-title": "جارٍ تحديث قائمة الإصدارات",
+    "refresh-stage-preflight": "جارٍ فحص تحديثات المستودعات المشترك بها…",
+    "refresh-stage-hydrating": "جارٍ جلب تفاصيل أحدث الإصدارات…",
+    "refresh-stage-finalizing": "جارٍ تجهيز بيانات الخط الزمني…",
+    "refresh-progress-count": "تم فحص {{completed}} / {{total}} مستودعات",
+    "refresh-current-repo": "المستودع الحالي: {{repo}}",
+    "refresh-found-updates_one": "تم العثور على تحديث واحد ({{count}})",
+    "refresh-found-updates_other": "تم العثور على {{count}} تحديثات"
   },
   "repositoryReleaseSheet": {
     "this-release-has-no-downloadable-assets": "لا يحتوي هذا الإصدار على أصول قابلة للتنزيل.",
@@ -512,5 +520,44 @@
     "status-cancelled": "ملغى",
     "done": "تم",
     "cleanup-summary-toast": "اكتمل التنظيف: نجح {{success}}، فشل {{failed}}"
+  },
+  "desktopDownloads": {
+    "title": "التنزيلات",
+    "empty": "لا توجد تنزيلات بعد",
+    "clear-completed": "مسح المكتملة",
+    "cancel": "إلغاء",
+    "canceled": "تم الإلغاء",
+    "completed": "مكتمل",
+    "failed": "فشل التنزيل",
+    "retry": "إعادة المحاولة",
+    "reveal-in-folder": "عرض في المجلد",
+    "download-asset": "تنزيل {{name}}",
+    "start-failed": "تعذر بدء التنزيل",
+    "retry-failed": "تعذرت إعادة محاولة التنزيل",
+    "reveal-failed": "تعذر فتح مجلد التنزيلات",
+    "file-not-found": "الملف الذي تم تنزيله لم يعد موجودًا على القرص"
+  },
+  "releaseSummaryError": {
+    "auth-title": "فشلت مصادقة الذكاء الاصطناعي",
+    "auth-title-status": "فشلت مصادقة الذكاء الاصطناعي (HTTP {{status}})",
+    "auth-hint": "تحقق من مفتاح API ونقطة النهاية في إعدادات الذكاء الاصطناعي.",
+    "rate-limit-title": "تم الوصول إلى حد طلبات الذكاء الاصطناعي",
+    "rate-limit-hint": "طلبات كثيرة جدًا. يرجى الانتظار قليلًا ثم المحاولة مجددًا.",
+    "rate-limit-hint-seconds": "طلبات كثيرة جدًا. انتظر نحو {{seconds}} ثانية ثم أعد المحاولة.",
+    "timeout-title": "انتهت مهلة طلب ملخص الذكاء الاصطناعي",
+    "timeout-hint": "استغرقت خدمة الذكاء الاصطناعي وقتًا طويلًا للاستجابة. أعد المحاولة أو بدّل النموذج.",
+    "network-title": "تعذر الوصول إلى خدمة الذكاء الاصطناعي",
+    "network-hint": "تحقق من اتصال الشبكة أو إعدادات الوكيل أو عنوان URL الأساسي للذكاء الاصطناعي.",
+    "server-title": "أرجعت خدمة الذكاء الاصطناعي خطأً",
+    "server-title-status": "أرجعت خدمة الذكاء الاصطناعي خطأً (HTTP {{status}})",
+    "server-hint": "واجه موفر الذكاء الاصطناعي خطأً مؤقتًا. يرجى إعادة المحاولة قريبًا.",
+    "config-title": "مطلوب إعداد الذكاء الاصطناعي",
+    "config-hint": "قم أولًا بإعداد موفر ونموذج ذكاء اصطناعي نشط في الإعدادات.",
+    "unknown-title": "تعذر إنشاء ملخص الذكاء الاصطناعي",
+    "unknown-hint": "حدث خطأ غير متوقع أثناء إنشاء الملخص.",
+    "open-ai-settings": "فتح إعدادات الذكاء الاصطناعي",
+    "retry": "إعادة المحاولة",
+    "show-details": "إظهار التفاصيل",
+    "hide-details": "إخفاء التفاصيل"
   }
 }

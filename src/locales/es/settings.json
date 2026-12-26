@@ -17,7 +17,8 @@
     "sync-and-overwrite": "Sincronizar y sobrescribir",
     "backend-unreachable": "No se pudo conectar con el servidor backend. Verifica la URL y el estado del servidor; se conservó tu configuración anterior.",
     "api-secret-missing": "El servidor backend requiere un secreto de API. Introduce API_SECRET o la clave de data/.api-secret; se conservó tu secreto anterior.",
-    "api-secret-invalid": "Error al verificar el secreto de API. Comprueba API_SECRET o data/.api-secret en el servidor; se conservó tu secreto anterior."
+    "api-secret-invalid": "Error al verificar el secreto de API. Comprueba API_SECRET o data/.api-secret en el servidor; se conservó tu secreto anterior.",
+    "backend-settings-saved": "Configuración del backend guardada"
   },
   "useBackupActions": {
     "please-configure-and-activate-webdav-service-fir": "Primero configure y active el servicio WebDAV.",
@@ -81,7 +82,8 @@
     "webdav-connection-successful": "¡Conexión WebDAV exitosa!",
     "webdav-connection-failed-please-check-configurat": "La conexión WebDAV falló, verifique la configuración.",
     "webdav-test-failed": "La prueba WebDAV falló",
-    "webdav-target-conflict": "Esta ruta WebDAV ya está en uso por la cuenta {{account}}. Usa un subdirectorio distinto como {{suggestedPath}} para evitar sobrescribir copias de seguridad."
+    "webdav-target-conflict": "Esta ruta WebDAV ya está en uso por la cuenta {{account}}. Usa un subdirectorio distinto como {{suggestedPath}} para evitar sobrescribir copias de seguridad.",
+    "name-is-required": "El nombre de configuración es obligatorio"
   },
   "generalPanel": {
     "account-token-hint": "Cuenta corriente {{login}}. Después del vencimiento, puede reemplazar el token directamente aquí sin cerrar sesión.",
@@ -113,5 +115,15 @@
     "export-bundle-success": "Paquete de diagnóstico exportado: {{fileName}}",
     "export-bundle-failed": "Error al exportar el paquete de diagnóstico: {{error}}",
     "view-log-details-v1-v2": "Ver detalles del registro: {{v1}} - {{v2}}"
+  },
+  "releaseDownloadDir": {
+    "section": "Directorio de descargas de Release",
+    "title": "Ubicación de descarga predeterminada",
+    "description": "Carpeta de destino donde se guardan los archivos de Release en escritorio. Si no se configura, se usa la carpeta de Descargas del sistema.",
+    "default-placeholder": "Carpeta de Descargas predeterminada del sistema",
+    "choose": "Elegir carpeta",
+    "reset": "Restablecer",
+    "custom-hint": "Usando directorio personalizado (predeterminado del sistema: {{defaultDir}})",
+    "using-default": "Usando actualmente la carpeta de Descargas predeterminada del sistema"
   }
 }

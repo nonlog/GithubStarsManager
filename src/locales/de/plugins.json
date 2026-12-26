@@ -90,5 +90,22 @@
     "allow-plugin-web-search": "Plug-in-Netzwerksuche zulassen?",
     "search-query": "Suchbegriffe:",
     "send-search-query": "Suchbegriffe senden"
+  },
+  "pluginSettingsPanel": {
+    "sources-save-failed": "Plugin-Quelle konnte nicht gespeichert werden",
+    "sources-remove-failed": "Plugin-Quelle konnte nicht entfernt werden",
+    "marketplace-busy-banner": "{{name}} wird installiert oder aktualisiert… Bitte warten.",
+    "marketplace-hidden-zero-match-sources_one": "{{count}} Quelle ohne passende Plugins ausgeblendet",
+    "marketplace-hidden-zero-match-sources_other": "{{count}} Quellen ohne passende Plugins ausgeblendet",
+    "marketplace-show-zero-match-sources": "Anzeigen",
+    "marketplace-hide-zero-match-sources": "Ausblenden"
+  },
+  "knowledgeBaseExport": {
+    "protocol-title": "Export-Plugins & Berechtigungen",
+    "protocol-description": "Integrierte und installierte Export-Plugins für Repository-Metadaten und persönliche Notizen.",
+    "run-export": "Exportieren",
+    "export-success": "{{fileName}} exportiert",
+    "export-failed": "Plugin-Export fehlgeschlagen",
+    "no-repositories": "Keine Repositories zum Exportieren verfügbar."
   }
 }

@@ -31,6 +31,7 @@ import {
 } from './ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
+import { IconTooltipButton } from './ui/icon-tooltip';
 import { usePluginActions } from '../plugins/hooks/usePluginActions';
 import { applyPluginActionResult } from '../plugins/applyPluginActionResult';
 import { useDialog } from '../hooks/useDialog';
@@ -364,7 +365,10 @@ export const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
               </Button>
             </div>
           ) : (
-            <div className="-mx-1 flex min-w-0 items-center justify-between gap-1.5 overflow-x-auto px-1 pb-0.5 sm:mx-0 sm:justify-end sm:px-0 sm:pb-0">
+            <div
+              data-testid="bulk-action-buttons"
+              className="-m-1 flex min-w-0 items-center justify-between gap-1.5 overflow-x-auto p-1 sm:justify-end lg:overflow-visible"
+            >
               {/* Primary Action 1: Categorize (single-click) */}
               <Button
                 type="button"
@@ -588,14 +592,14 @@ export const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
             })}
           </span>
           {onDismissPrunedNotice && (
-            <button
-              type="button"
+            <IconTooltipButton
+              label={t('repositories:bulkActionToolbar.dismiss-notice')}
+              side="top"
               onClick={onDismissPrunedNotice}
-              aria-label={t('repositories:bulkActionToolbar.dismiss-notice')}
-              className="ms-1 inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-tertiary transition-colors hover:bg-fill-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              className="ms-1 size-5 shrink-0 rounded-sm p-0 text-tertiary hover:bg-fill-hover hover:text-foreground"
             >
               <X className="size-3.5" aria-hidden="true" />
-            </button>
+            </IconTooltipButton>
           )}
         </div>
       )}

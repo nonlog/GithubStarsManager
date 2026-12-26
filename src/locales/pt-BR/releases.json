@@ -256,7 +256,15 @@
     "mark-all-read-menu-item": "Marcar todos como lidos ({{count}})",
     "mark-read-scope-menu": "Mais opções para marcar como lido",
     "mark-filtered-read-hint": "Afeta apenas os resultados filtrados atuais",
-    "mark-all-read-hint": "Limpa todos os repositórios assinados"
+    "mark-all-read-hint": "Limpa todos os repositórios assinados",
+    "refresh-progress-title": "Atualizando Releases",
+    "refresh-stage-preflight": "Verificando atualizações nos repositórios inscritos…",
+    "refresh-stage-hydrating": "Buscando detalhes das Releases mais recentes…",
+    "refresh-stage-finalizing": "Finalizando os dados da linha do tempo…",
+    "refresh-progress-count": "{{completed}} / {{total}} repositórios verificados",
+    "refresh-current-repo": "Repositório atual: {{repo}}",
+    "refresh-found-updates_one": "{{count}} atualização encontrada",
+    "refresh-found-updates_other": "{{count}} atualizações encontradas"
   },
   "repositoryReleaseSheet": {
     "this-release-has-no-downloadable-assets": "Não há recursos para download para esta versão.",
@@ -512,5 +520,44 @@
     "status-cancelled": "Cancelado",
     "done": "Concluir",
     "cleanup-summary-toast": "Limpeza concluída: {{success}} com sucesso, {{failed}} com falha"
+  },
+  "desktopDownloads": {
+    "title": "Transferências",
+    "empty": "Nenhum download ainda",
+    "clear-completed": "Limpar concluídos",
+    "cancel": "Cancelar",
+    "canceled": "Cancelado",
+    "completed": "Concluído",
+    "failed": "Falha no download",
+    "retry": "Tentar novamente",
+    "reveal-in-folder": "Mostrar na pasta",
+    "download-asset": "Baixar {{name}}",
+    "start-failed": "Não foi possível iniciar o download",
+    "retry-failed": "Não foi possível repetir o download",
+    "reveal-failed": "Não foi possível abrir a pasta de downloads",
+    "file-not-found": "O arquivo baixado não existe mais no disco"
+  },
+  "releaseSummaryError": {
+    "auth-title": "Falha na autenticação de IA",
+    "auth-title-status": "Falha na autenticação de IA (HTTP {{status}})",
+    "auth-hint": "Verifique sua chave de API e o endpoint nas configurações de IA.",
+    "rate-limit-title": "Limite de requisições de IA atingido",
+    "rate-limit-hint": "Muitas requisições. Aguarde um instante e tente novamente.",
+    "rate-limit-hint-seconds": "Muitas requisições. Aguarde cerca de {{seconds}}s e tente novamente.",
+    "timeout-title": "Tempo esgotado no resumo de IA",
+    "timeout-hint": "O serviço de IA demorou demais para responder. Tente novamente ou escolha um modelo mais rápido.",
+    "network-title": "Não foi possível acessar o serviço de IA",
+    "network-hint": "Verifique sua conexão de rede, proxy ou URL base da IA.",
+    "server-title": "O serviço de IA retornou um erro",
+    "server-title-status": "O serviço de IA retornou um erro (HTTP {{status}})",
+    "server-hint": "O provedor de IA encontrou um erro temporário. Tente novamente em breve.",
+    "config-title": "Configuração de IA necessária",
+    "config-hint": "Configure primeiro um provedor e modelo de IA ativos nas configurações de IA.",
+    "unknown-title": "Falha ao gerar resumo de IA",
+    "unknown-hint": "Ocorreu um erro inesperado ao gerar o resumo.",
+    "open-ai-settings": "Abrir configurações de IA",
+    "retry": "Tentar novamente",
+    "show-details": "Mostrar detalhes",
+    "hide-details": "Ocultar detalhes"
   }
 }

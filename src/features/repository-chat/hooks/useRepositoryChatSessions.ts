@@ -4,7 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Repository } from '../../../types';
 import { useAppStore } from '../../../store/useAppStore';
 import { resolveRepositoryChatHeadSha } from '../../../services/repositoryChatService';
-import type { RepositoryChatMessage, RepositoryChatSession } from '../../../types/repositoryChat';
+import {
+  GLOBAL_CHAT_REPO_FULL_NAME,
+  GLOBAL_CHAT_REPO_ID,
+  type RepositoryChatMessage,
+  type RepositoryChatScope,
+  type RepositoryChatSession,
+} from '../../../types/repositoryChat';
 import { repositoryChatStorage } from '../../../services/repositoryChatStorage';
 import { createSecureId } from '../../../utils/cryptoRandom';
 import { accountIdKey } from '../../../store/helpers/accountWorkspace';
@@ -85,13 +91,18 @@ export const restoreSoftDeletedChatSession = async (
 
 export interface UseRepositoryChatSessionsOptions {
   repository: Repository | null;
+  scope?: RepositoryChatScope;
   language: AppLanguage;
+  /** 初始加载完成后保持空白草稿态，不自动选中最近会话（用于「新建全库问答」入口）。 */
+  initialDraft?: boolean;
   resolveSourceRefSha?: (repository: Repository, signal?: AbortSignal) => Promise<string>;
 }
 
 export const useRepositoryChatSessions = ({
   repository,
+  scope: chatScope = 'repository',
   language,
+  initialDraft = false,
   resolveSourceRefSha,
 }: UseRepositoryChatSessionsOptions) => {
   const t = useT('chat');
@@ -101,13 +112,30 @@ export const useRepositoryChatSessions = ({
   const accountId = accountIdKey(user);
   const accountLogin = user?.login ?? null;
   const scope = useMemo(() => ({ accountId, accountLogin }), [accountId, accountLogin]);
+  const isGlobalScope = chatScope === 'global' || repository?.id === GLOBAL_CHAT_REPO_ID;
+  const targetRepoId = isGlobalScope ? GLOBAL_CHAT_REPO_ID : (repository?.id ?? null);
   const [sessions, setSessions] = useState<RepositoryChatSession[]>([]);
   const [activeSession, setActiveSession] = useState<RepositoryChatSession | null>(null);
   const [messages, setMessages] = useState<RepositoryChatMessage[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(() => targetRepoId !== null && Boolean(accountId));
   const [error, setError] = useState<string | null>(null);
   const operationIdRef = useRef(0);
   const mountedRef = useRef(true);
+  const initialDraftRef = useRef(initialDraft);
+  const pendingInitialDraftRef = useRef(initialDraft);
+  const previousTargetRef = useRef({ targetRepoId, scope });
+
+  useEffect(() => {
+    initialDraftRef.current = initialDraft;
+  }, [initialDraft]);
+
+  useEffect(() => {
+    const previous = previousTargetRef.current;
+    if (previous.targetRepoId !== targetRepoId || previous.scope !== scope) {
+      previousTargetRef.current = { targetRepoId, scope };
+      pendingInitialDraftRef.current = initialDraftRef.current;
+    }
+  }, [targetRepoId, scope]);
 
   const loadSessionMessages = useCallback(
     async (session: RepositoryChatSession | null, operationId: number) => {
@@ -129,7 +157,7 @@ export const useRepositoryChatSessions = ({
     setActiveSession(null);
     setMessages([]);
     setError(null);
-    if (!repository || !scope.accountId) {
+    if (targetRepoId === null || !scope.accountId) {
       setIsLoading(false);
       return;
     }
@@ -137,14 +165,14 @@ export const useRepositoryChatSessions = ({
     setIsLoading(true);
     try {
       try {
-        await repositoryChatStorage.purgeExpiredSessions(repository.id, retainSessionDays, scope);
+        await repositoryChatStorage.purgeExpiredSessions(targetRepoId, retainSessionDays, scope);
         await repositoryChatStorage.purgeDeletedSessions(scope);
         await repositoryChatStorage.purgeEmptySessions(scope);
       } catch (cleanupError) {
         console.warn('[repository-chat] session cleanup failed', cleanupError);
       }
       const nextSessions = await repositoryChatStorage.listSessionsByRepository(
-        repository.id,
+        targetRepoId,
         scope,
       );
       if (operationId !== operationIdRef.current) return;
@@ -159,8 +187,10 @@ export const useRepositoryChatSessions = ({
         console.warn('[repository-chat] unable to persist legacy session claim', persistenceError);
       }
       if (operationId !== operationIdRef.current) return;
+      const shouldStartInDraft = pendingInitialDraftRef.current;
+      pendingInitialDraftRef.current = false;
       setSessions(nextSessions);
-      const mostRecent = nextSessions[0] ?? null;
+      const mostRecent = shouldStartInDraft ? null : (nextSessions[0] ?? null);
       setActiveSession(mostRecent);
       await loadSessionMessages(mostRecent, operationId);
     } catch (unknownError) {
@@ -175,7 +205,7 @@ export const useRepositoryChatSessions = ({
     } finally {
       if (operationId === operationIdRef.current) setIsLoading(false);
     }
-  }, [language, loadSessionMessages, repository, retainSessionDays, scope, t]);
+  }, [language, loadSessionMessages, retainSessionDays, scope, t, targetRepoId]);
 
   useEffect(() => {
     void refresh();
@@ -190,11 +220,35 @@ export const useRepositoryChatSessions = ({
 
   const createSession = useCallback(async () => {
     const operationId = ++operationIdRef.current;
-    if (!repository || !scope.accountId) return null;
+    if (!scope.accountId) return null;
+    if (!isGlobalScope && !repository) return null;
     setIsLoading(true);
     setError(null);
     try {
       const accountLogin = scope.accountLogin ?? undefined;
+      if (isGlobalScope) {
+        const now = new Date().toISOString();
+        const session: RepositoryChatSession = {
+          id: createId(),
+          repoId: GLOBAL_CHAT_REPO_ID,
+          scope: 'global',
+          accountId: scope.accountId,
+          accountLogin,
+          repoFullName: GLOBAL_CHAT_REPO_FULL_NAME,
+          sourceRefSha: 'global',
+          title: defaultTitle(language),
+          createdAt: now,
+          updatedAt: now,
+        };
+        await repositoryChatStorage.saveSession(session);
+        if (operationId !== operationIdRef.current) return null;
+        pendingInitialDraftRef.current = false;
+        setSessions((previous) => [session, ...previous]);
+        setActiveSession(session);
+        setMessages([]);
+        notifyGlobalHistoryChanged();
+        return session;
+      }
       if (!resolveSourceRefSha && !githubToken) {
         if (operationId === operationIdRef.current) {
           setError(t('useRepositoryChatSessions.configure-a-github-token-before-starting-a-conve'));
@@ -205,29 +259,31 @@ export const useRepositoryChatSessions = ({
         resolveSourceRefSha ??
         ((targetRepository: Repository) =>
           resolveRepositoryChatHeadSha(targetRepository, githubToken!));
-      const sourceRefSha = await resolveSha(repository);
+      const sourceRefSha = await resolveSha(repository!);
       if (operationId !== operationIdRef.current) return null;
       const now = new Date().toISOString();
       const session: RepositoryChatSession = {
         id: createId(),
-        repoId: repository.id,
+        repoId: repository!.id,
+        scope: 'repository',
         accountId: scope.accountId,
         accountLogin,
-        repoFullName: repository.full_name,
+        repoFullName: repository!.full_name,
         sourceRefSha,
         title: defaultTitle(language),
         createdAt: now,
         updatedAt: now,
         repoSnapshot: {
-          ownerLogin: repository.owner.login,
-          ownerAvatarUrl: repository.owner.avatar_url,
-          htmlUrl: repository.html_url,
-          ...(repository.description ? { description: repository.description } : {}),
-          ...(repository.language ? { language: repository.language } : {}),
+          ownerLogin: repository!.owner.login,
+          ownerAvatarUrl: repository!.owner.avatar_url,
+          htmlUrl: repository!.html_url,
+          ...(repository!.description ? { description: repository!.description } : {}),
+          ...(repository!.language ? { language: repository!.language } : {}),
         },
       };
       await repositoryChatStorage.saveSession(session);
       if (operationId !== operationIdRef.current) return null;
+      pendingInitialDraftRef.current = false;
       setSessions((previous) => [session, ...previous]);
       setActiveSession(session);
       setMessages([]);
@@ -248,6 +304,7 @@ export const useRepositoryChatSessions = ({
     }
   }, [
     githubToken,
+    isGlobalScope,
     language,
     repository,
     resolveSourceRefSha,
@@ -276,6 +333,9 @@ export const useRepositoryChatSessions = ({
           // IndexedDB failures normally transition storage to the fallback path;
           // retry once immediately so a completed transition is not lost.
           await loadSessionMessages(session, operationId);
+        }
+        if (operationId === operationIdRef.current) {
+          pendingInitialDraftRef.current = false;
         }
         return true;
       } catch (unknownError) {
@@ -365,6 +425,9 @@ export const useRepositoryChatSessions = ({
         setError(null);
         setIsLoading(true);
         await loadSessionMessages(restored, operationId);
+        if (operationId === operationIdRef.current) {
+          pendingInitialDraftRef.current = false;
+        }
         return true;
       } catch (unknownError) {
         console.error('[repository-chat] failed to restore session:', unknownError);
@@ -406,12 +469,12 @@ export const useRepositoryChatSessions = ({
   );
 
   const startDraft = useCallback(() => {
-    if (isLoading) return;
     operationIdRef.current += 1;
+    setIsLoading(false);
     setActiveSession(null);
     setMessages([]);
     setError(null);
-  }, [isLoading]);
+  }, []);
 
   const updateSession = useCallback(
     async (session: RepositoryChatSession, options?: { titleIfCurrent?: string }) => {

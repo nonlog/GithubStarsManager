@@ -90,5 +90,22 @@
     "allow-plugin-web-search": "允許插件連網搜尋？",
     "search-query": "搜尋字詞：",
     "send-search-query": "傳送搜尋字詞"
+  },
+  "pluginSettingsPanel": {
+    "sources-save-failed": "儲存外掛來源失敗",
+    "sources-remove-failed": "移除外掛來源失敗",
+    "marketplace-busy-banner": "正在安裝或更新 {{name}}，完成前請勿關閉視窗…",
+    "marketplace-hidden-zero-match-sources_one": "已摺疊 {{count}} 個沒有符合項目的外掛來源",
+    "marketplace-hidden-zero-match-sources_other": "已摺疊 {{count}} 個沒有符合項目的外掛來源",
+    "marketplace-show-zero-match-sources": "展開檢視",
+    "marketplace-hide-zero-match-sources": "收合"
+  },
+  "knowledgeBaseExport": {
+    "protocol-title": "匯出外掛協定與權限",
+    "protocol-description": "列出內建與已安裝的匯出外掛，支援授權讀取個人筆記與多檔案匯出。",
+    "run-export": "匯出",
+    "export-success": "已匯出 {{fileName}}",
+    "export-failed": "外掛匯出失敗",
+    "no-repositories": "目前沒有可匯出的儲存庫。"
   }
 }

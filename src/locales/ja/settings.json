@@ -17,7 +17,8 @@
     "sync-and-overwrite": "同期して上書き",
     "backend-unreachable": "バックエンドサーバーに接続できません。URL とサーバーの状態を確認してください。以前の接続設定は保持されました。",
     "api-secret-missing": "バックエンドサーバーには API シークレットが必要です。API_SECRET またはサーバーの data/.api-secret のキーを入力してください。以前のキーは保持されました。",
-    "api-secret-invalid": "API シークレットの認証に失敗しました。API_SECRET またはサーバーの data/.api-secret を確認してください。以前のキーは保持されました。"
+    "api-secret-invalid": "API シークレットの認証に失敗しました。API_SECRET またはサーバーの data/.api-secret を確認してください。以前のキーは保持されました。",
+    "backend-settings-saved": "バックエンド設定を保存しました"
   },
   "useBackupActions": {
     "please-configure-and-activate-webdav-service-fir": "最初に WebDAV サービスを設定してアクティブ化してください。",
@@ -81,7 +82,8 @@
     "webdav-connection-successful": "WebDAV接続に成功しました！",
     "webdav-connection-failed-please-check-configurat": "WebDAV 接続に失敗しました。構成を確認してください。",
     "webdav-test-failed": "WebDAVテストに失敗しました",
-    "webdav-target-conflict": "この WebDAV パスはアカウント {{account}} で既に使用されています。バックアップの上書きを防ぐため、{{suggestedPath}} のような別のサブディレクトリを指定してください。"
+    "webdav-target-conflict": "この WebDAV パスはアカウント {{account}} で既に使用されています。バックアップの上書きを防ぐため、{{suggestedPath}} のような別のサブディレクトリを指定してください。",
+    "name-is-required": "設定名は必須です"
   },
   "generalPanel": {
     "account-token-hint": "現在のアカウント {{login}}。有効期限が切れたら、ログアウトせずにここでトークンを直接置き換えることができます。",
@@ -113,5 +115,15 @@
     "export-bundle-success": "診断バンドルをエクスポートしました：{{fileName}}",
     "export-bundle-failed": "診断バンドルのエクスポートに失敗しました：{{error}}",
     "view-log-details-v1-v2": "ログの詳細を表示：{{v1}} - {{v2}}"
+  },
+  "releaseDownloadDir": {
+    "section": "Release ダウンロード先",
+    "title": "デフォルトの保存先フォルダ",
+    "description": "デスクトップ版で Release アセットを保存するフォルダです。未設定の場合はシステムのダウンロードフォルダを使用します。",
+    "default-placeholder": "システムのデフォルトダウンロードフォルダ",
+    "choose": "フォルダを選択",
+    "reset": "デフォルトに戻す",
+    "custom-hint": "カスタム保存先を使用中（システム既定: {{defaultDir}}）",
+    "using-default": "現在システムのデフォルトダウンロードフォルダを使用しています"
   }
 }

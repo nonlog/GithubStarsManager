@@ -90,5 +90,22 @@
     "allow-plugin-web-search": "السماح بالبحث على الويب للإضافة؟",
     "search-query": "استعلام البحث:",
     "send-search-query": "إرسال استعلام البحث"
+  },
+  "pluginSettingsPanel": {
+    "sources-save-failed": "تعذر حفظ مصدر الإضافات",
+    "sources-remove-failed": "تعذر إزالة مصدر الإضافات",
+    "marketplace-busy-banner": "جارٍ تثبيت أو تحديث {{name}}… يرجى الانتظار قبل الإغلاق.",
+    "marketplace-hidden-zero-match-sources_one": "تم إخفاء مصدر واحد ({{count}}) دون نتائج مطابقة",
+    "marketplace-hidden-zero-match-sources_other": "تم إخفاء {{count}} من المصادر دون نتائج مطابقة",
+    "marketplace-show-zero-match-sources": "إظهار",
+    "marketplace-hide-zero-match-sources": "إخفاء"
+  },
+  "knowledgeBaseExport": {
+    "protocol-title": "إضافات التصدير والأذونات",
+    "protocol-description": "إضافات التصدير المدمجة والمثبتة التي تقرأ بيانات المستودع والملاحظات الشخصية.",
+    "run-export": "تصدير",
+    "export-success": "تم تصدير {{fileName}}",
+    "export-failed": "فشل تصدير الإضافة",
+    "no-repositories": "لا توجد مستودعات متاحة للتصدير."
   }
 }

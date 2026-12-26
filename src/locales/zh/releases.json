@@ -256,7 +256,15 @@
     "mark-all-read-menu-item": "全部标为已读 ({{count}})",
     "mark-read-scope-menu": "更多批量已读选项",
     "mark-filtered-read-hint": "仅影响当前筛选结果",
-    "mark-all-read-hint": "清空全部订阅仓库"
+    "mark-all-read-hint": "清空全部订阅仓库",
+    "refresh-progress-title": "正在刷新 Release 列表",
+    "refresh-stage-preflight": "正在检查订阅仓库更新…",
+    "refresh-stage-hydrating": "正在拉取最新 Release 详情…",
+    "refresh-stage-finalizing": "正在整理时间线数据…",
+    "refresh-progress-count": "已检查 {{completed}} / {{total}} 个仓库",
+    "refresh-current-repo": "当前仓库：{{repo}}",
+    "refresh-found-updates_one": "已发现 {{count}} 条更新",
+    "refresh-found-updates_other": "已发现 {{count}} 条更新"
   },
   "repositoryReleaseSheet": {
     "this-release-has-no-downloadable-assets": "该 Release 没有可下载的资产。",
@@ -512,5 +520,44 @@
     "status-cancelled": "已取消",
     "done": "完成",
     "cleanup-summary-toast": "清理完成：成功 {{success}}，失败 {{failed}}"
+  },
+  "desktopDownloads": {
+    "title": "下载",
+    "empty": "暂无下载记录",
+    "clear-completed": "清除已完成",
+    "cancel": "取消",
+    "canceled": "已取消",
+    "completed": "已完成",
+    "failed": "下载失败",
+    "retry": "重试",
+    "reveal-in-folder": "打开所在文件夹",
+    "download-asset": "下载 {{name}}",
+    "start-failed": "无法启动下载",
+    "retry-failed": "重试下载失败",
+    "reveal-failed": "无法打开文件所在位置",
+    "file-not-found": "已下载的文件在磁盘上已不存在"
+  },
+  "releaseSummaryError": {
+    "auth-title": "AI 认证失败",
+    "auth-title-status": "AI 认证失败（HTTP {{status}}）",
+    "auth-hint": "请前往 AI 设置检查 API Key 与接口地址是否正确。",
+    "rate-limit-title": "AI 请求触发限流",
+    "rate-limit-hint": "请求过于频繁，请稍后再试。",
+    "rate-limit-hint-seconds": "请求过于频繁，请等待约 {{seconds}} 秒后再试。",
+    "timeout-title": "AI 摘要请求超时",
+    "timeout-hint": "AI 服务响应超时，请稍后重试或切换响应更快的模型。",
+    "network-title": "无法连接到 AI 服务",
+    "network-hint": "请检查网络连接、代理设置或 AI 接口地址。",
+    "server-title": "AI 服务返回错误",
+    "server-title-status": "AI 服务返回错误（HTTP {{status}}）",
+    "server-hint": "上游 AI 服务暂时异常，请稍后重试。",
+    "config-title": "尚未配置可用的 AI 服务",
+    "config-hint": "请先在 AI 设置中配置并启用 AI 提供商与模型。",
+    "unknown-title": "AI 摘要生成失败",
+    "unknown-hint": "生成摘要时发生未知错误，可展开详情排查。",
+    "open-ai-settings": "打开 AI 设置",
+    "retry": "重试",
+    "show-details": "展开详情",
+    "hide-details": "收起详情"
   }
 }

@@ -90,5 +90,22 @@
     "allow-plugin-web-search": "Разрешить поиск сети подключаемым модулем?",
     "search-query": "Условия поиска:",
     "send-search-query": "Отправить условия поиска"
+  },
+  "pluginSettingsPanel": {
+    "sources-save-failed": "Не удалось сохранить источник плагинов",
+    "sources-remove-failed": "Не удалось удалить источник плагинов",
+    "marketplace-busy-banner": "Установка или обновление {{name}}… Подождите перед закрытием.",
+    "marketplace-hidden-zero-match-sources_one": "Скрыт {{count}} источник без совпадений",
+    "marketplace-hidden-zero-match-sources_other": "Скрыто источников без совпадений: {{count}}",
+    "marketplace-show-zero-match-sources": "Показать",
+    "marketplace-hide-zero-match-sources": "Скрыть"
+  },
+  "knowledgeBaseExport": {
+    "protocol-title": "Плагины экспорта и разрешения",
+    "protocol-description": "Встроенные и установленные плагины экспорта для метаданных и личных заметок.",
+    "run-export": "Экспорт",
+    "export-success": "Экспортировано: {{fileName}}",
+    "export-failed": "Ошибка экспорта плагина",
+    "no-repositories": "Нет доступных репозиториев для экспорта."
   }
 }
