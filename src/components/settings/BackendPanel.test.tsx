@@ -175,8 +175,39 @@ describe('BackendPanel token synchronization', () => {
     );
     expect(mocks.storeState.setBackendApiSecret).not.toHaveBeenCalled();
     expect(readSessionBackendSecret()).toBe('my-secret');
-    expect(mocks.toast).not.toHaveBeenCalled();
+    expect(mocks.toast).toHaveBeenCalledWith(expect.any(String), 'info');
     expect(screen.getByText(t('backendPanel.saved-offline-notice'))).toBeTruthy();
+  });
+
+  it('shows unified auth_failed red status badge without green Connected contradiction on secret mismatch', async () => {
+    mocks.backend.checkHealth.mockResolvedValue(health);
+    mocks.backend.isAvailable = true;
+    mocks.backend.probeConnection.mockResolvedValueOnce({
+      ok: false,
+      code: 'UNAUTHORIZED',
+    });
+
+    render(<BackendPanel t={t} />);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Connected')).toBeTruthy();
+
+    const urlInput = screen.getByLabelText(/Backend URL/i);
+    const secretInput = screen.getByLabelText(/API Secret/i);
+    fireEvent.change(urlInput, { target: { value: 'https://nas.example.com:3000' } });
+    fireEvent.change(secretInput, { target: { value: 'wrong-secret' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText('Connected')).toBeNull();
+    expect(screen.getByText('Auth Failed')).toBeTruthy();
+    expect(mocks.backend.saveConfiguredUrl).not.toHaveBeenCalled();
+    expect(mocks.toast).toHaveBeenCalledWith(expect.any(String), 'error');
   });
 
   it('syncs the local GitHub token after saving settings when the backend is reachable', async () => {
@@ -213,6 +244,21 @@ describe('BackendPanel token synchronization', () => {
 
     expect(mocks.syncLocalGitHubTokenToBackend).not.toHaveBeenCalled();
     expect(screen.getByText('Not Connected')).toBeTruthy();
+  });
+
+  it('renders the unreachable backend warning as a static notice without role=status', async () => {
+    mocks.backend.isAvailable = false;
+    mocks.backend.checkHealth.mockResolvedValue(null);
+
+    render(<BackendPanel t={t} />);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const warning = screen.getByText(/The backend is unreachable right now/);
+    expect(warning).not.toHaveAttribute('role');
+    expect(warning).not.toHaveAttribute('aria-live');
   });
 
   it('displays an inline field error and focuses the URL input on invalid backend URL', async () => {

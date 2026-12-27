@@ -14,15 +14,21 @@ import {
   PENDING_SETTINGS_TAB_KEY,
   type NavigateSettingsTabEventDetail,
 } from '../hooks/useWebHashRouting';
+import {
+  clearPendingCommandAction,
+  peekPendingCommandAction,
+} from '../features/command-palette/application/pendingCommandQueue';
 
 describe('GlobalCommandPalette', () => {
   beforeEach(() => {
     sessionStorage.clear();
+    clearPendingCommandAction();
     vectorIndexingJobController._resetForTests();
     useAppStore.setState({
       currentView: 'repositories',
       themeMode: 'light',
       language: 'en',
+      releaseIsRefreshing: false,
       user: {
         id: 1,
         login: 'octocat',
@@ -653,5 +659,160 @@ describe('GlobalCommandPalette', () => {
     } finally {
       process.off('unhandledRejection', onUnhandledRejection);
     }
+  });
+
+  it('copies Gist code body directly via Cmd/Ctrl+C and copies repo URL via inline button while preserving text selection copy', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(window, 'isSecureContext', {
+      value: true,
+      configurable: true,
+    });
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    useAppStore.setState({
+      repositories: [
+        {
+          id: 9001,
+          name: 'quick-copy-repo',
+          full_name: 'demo/quick-copy-repo',
+          description: 'Quick copy test repository',
+          html_url: 'https://github.com/demo/quick-copy-repo',
+          stargazers_count: 42,
+          forks_count: 3,
+          forks: 3,
+          language: 'TypeScript',
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-02T00:00:00Z',
+          pushed_at: '2026-01-03T00:00:00Z',
+          owner: { login: 'demo', avatar_url: '' },
+          topics: [],
+        },
+      ],
+      gists: [
+        {
+          id: 'gist-copy-1',
+          description: 'Debounce helper snippet',
+          html_url: 'https://gist.github.com/demo/gist-copy-1',
+          public: true,
+          comments: 0,
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-02T00:00:00Z',
+          files: {
+            'debounce.ts': {
+              filename: 'debounce.ts',
+              type: 'application/typescript',
+              language: 'TypeScript',
+              raw_url: 'https://gist.githubusercontent.com/demo/debounce.ts',
+              size: 48,
+              content: 'export const debounce = (fn: () => void) => fn();',
+            },
+          },
+          owner: { login: 'demo', avatar_url: '' },
+        },
+      ],
+    });
+
+    render(
+      <DialogProvider>
+        <GlobalCommandPalette />
+      </DialogProvider>,
+    );
+
+    fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
+    const combobox = screen.getByRole('combobox');
+
+    // Search for the Gist and press Ctrl+C with no text selection
+    fireEvent.change(combobox, { target: { value: 'debounce' } });
+    await screen.findByText('Debounce helper snippet');
+
+    fireEvent.keyDown(combobox, { key: 'c', ctrlKey: true });
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith('export const debounce = (fn: () => void) => fn();');
+    });
+
+    // Re-open, search for repo, and click inline copy button
+    fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
+    const combobox2 = screen.getByRole('combobox');
+    fireEvent.change(combobox2, { target: { value: 'quick-copy-repo' } });
+    await screen.findByText('demo/quick-copy-repo');
+
+    const copyBtn = screen.getByRole('button', { name: /Copy URL/i });
+    fireEvent.click(copyBtn);
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith('https://github.com/demo/quick-copy-repo');
+    });
+  });
+
+  it('finds Refresh Releases via both Chinese and English keywords and navigates + enqueues refresh-releases from any view', async () => {
+    useAppStore.setState({
+      currentView: 'gists',
+      releaseIsRefreshing: false,
+      user: {
+        id: 77,
+        login: 'tester',
+        name: 'Tester',
+        avatar_url: '',
+        email: '',
+      },
+    });
+
+    render(
+      <DialogProvider>
+        <GlobalCommandPalette />
+      </DialogProvider>,
+    );
+
+    // Search with Chinese keyword
+    fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
+    const combobox = screen.getByRole('combobox');
+    fireEvent.change(combobox, { target: { value: '刷新 Release' } });
+    expect(await screen.findByText(/Refresh Releases|刷新 Release/)).toBeInTheDocument();
+
+    // Search with English keyword and execute
+    fireEvent.change(combobox, { target: { value: 'refresh release' } });
+    const option = await screen.findByText(/Refresh Releases|刷新 Release/);
+    fireEvent.click(option);
+
+    await waitFor(() => {
+      expect(useAppStore.getState().currentView).toBe('releases');
+      expect(peekPendingCommandAction()?.action).toBe('refresh-releases');
+    });
+  });
+
+  it('shows info feedback and navigates to releases without duplicating refresh when releaseIsRefreshing is already true', async () => {
+    useAppStore.setState({
+      currentView: 'repositories',
+      releaseIsRefreshing: true,
+      user: {
+        id: 77,
+        login: 'tester',
+        name: 'Tester',
+        avatar_url: '',
+        email: '',
+      },
+    });
+
+    render(
+      <DialogProvider>
+        <GlobalCommandPalette />
+      </DialogProvider>,
+    );
+
+    fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
+    const combobox = screen.getByRole('combobox');
+    fireEvent.change(combobox, { target: { value: 'refresh release' } });
+    const option = await screen.findByText(/Refresh Releases|刷新 Release/);
+    fireEvent.click(option);
+
+    await waitFor(() => {
+      expect(useAppStore.getState().currentView).toBe('releases');
+      expect(peekPendingCommandAction()).toBeNull();
+      expect(
+        screen.getByText(/Releases are already refreshing|Release 正在刷新中/),
+      ).toBeInTheDocument();
+    });
   });
 });
