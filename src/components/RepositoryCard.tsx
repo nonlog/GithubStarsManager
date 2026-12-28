@@ -32,6 +32,10 @@ import {
   StickyNote,
   Link2,
   Check,
+  FolderGit2,
+  FolderOpen,
+  Download,
+  Copy,
 } from 'lucide-react';
 import { Repository, Category, type ReleaseSourceId } from '../types';
 import { formatReleaseSourceLabels } from '../utils/releaseSources';
@@ -62,6 +66,7 @@ import { NO_LICENSE_SENTINEL, normalizeLicense } from '../utils/licenseFilter';
 import { isArchivedRepository } from '../utils/repositoryHealth';
 import { formatNumber, getLanguageColor } from '../utils/repositoryDisplay';
 import { useRepositoryCardActions } from '../features/repositories/hooks/useRepositoryCardActions';
+import { useLocalWorkspacePlugin } from '../features/repositories/hooks/useLocalWorkspacePlugin';
 import { useAIConfigStatus } from '../hooks/useAIConfigStatus';
 import type { AIConfigStatus } from '../utils/configGuards';
 import { AISetupIndicatorDot, AISetupPopover } from './AISetupPopover';
@@ -116,6 +121,7 @@ interface AnalysisFailedPopoverProps {
   isAnalyzing: boolean;
   onRetry: () => void;
   triggerClassName?: string;
+  selectionMode?: boolean;
 }
 
 const AnalysisFailedPopover: React.FC<AnalysisFailedPopoverProps> = ({
@@ -127,43 +133,59 @@ const AnalysisFailedPopover: React.FC<AnalysisFailedPopoverProps> = ({
   isAnalyzing,
   onRetry,
   triggerClassName,
-}) => (
-  <Popover>
-    <PopoverTrigger asChild>
-      <button
-        type="button"
-        onClick={(e) => e.stopPropagation()}
-        aria-label={triggerAriaLabel}
-        className={`inline-flex h-5 items-center gap-1 rounded-xs bg-destructive-tint px-1.5 text-label-sm font-medium text-destructive transition-colors hover:bg-destructive/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50${triggerClassName ? ` ${triggerClassName}` : ''}`}
+  selectionMode = false,
+}) => {
+  if (selectionMode) {
+    return (
+      <span
+        className={`inline-flex h-5 items-center gap-1 rounded-xs bg-destructive-tint px-1.5 text-label-sm font-medium text-destructive${triggerClassName ? ` ${triggerClassName}` : ''}`}
       >
         <Bot className="size-3" aria-hidden="true" />
         <span>{triggerLabel}</span>
-      </button>
-    </PopoverTrigger>
-    <PopoverContent
-      side="top"
-      align={align}
-      onClick={(e) => e.stopPropagation()}
-      className="w-72 max-w-xs p-2.5 text-label-sm text-secondary"
-    >
-      <p className="leading-relaxed whitespace-normal wrap-break-word">{errorMessage}</p>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={isAnalyzing}
-        onClick={(e) => {
-          e.stopPropagation();
-          onRetry();
-        }}
-        className="mt-2 h-7 w-full gap-1.5 text-label-sm"
+      </span>
+    );
+  }
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          onClick={(e) => e.stopPropagation()}
+          aria-label={triggerAriaLabel}
+          className={`inline-flex h-5 items-center gap-1 rounded-xs bg-destructive-tint px-1.5 text-label-sm font-medium text-destructive transition-colors hover:bg-destructive/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50${triggerClassName ? ` ${triggerClassName}` : ''}`}
+        >
+          <Bot className="size-3" aria-hidden="true" />
+          <span>{triggerLabel}</span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        side="top"
+        align={align}
+        onClick={(e) => e.stopPropagation()}
+        className="w-72 max-w-xs p-2.5 text-label-sm text-secondary"
       >
-        <RefreshCw className={isAnalyzing ? 'size-3 animate-spin' : 'size-3'} aria-hidden="true" />
-        <span>{retryLabel}</span>
-      </Button>
-    </PopoverContent>
-  </Popover>
-);
+        <p className="leading-relaxed whitespace-normal wrap-break-word">{errorMessage}</p>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={isAnalyzing}
+          onClick={(e) => {
+            e.stopPropagation();
+            onRetry();
+          }}
+          className="mt-2 h-7 w-full gap-1.5 text-label-sm"
+        >
+          <RefreshCw
+            className={isAnalyzing ? 'size-3 animate-spin' : 'size-3'}
+            aria-hidden="true"
+          />
+          <span>{retryLabel}</span>
+        </Button>
+      </PopoverContent>
+    </Popover>
+  );
+};
 
 const ReadmeModalLoadingFallback: React.FC<{
   label: string;
@@ -416,6 +438,12 @@ const OverflowActionRow: React.FC<OverflowActionRowProps> = ({
 }) => {
   const dialog = useOptionalDialog();
   const toast = dialog?.toast;
+  const localWorkspaceSupported = useAppStore((state) => state.localWorkspace?.supported ?? false);
+  const localRepo = useAppStore(
+    (state) => state.localWorkspace?.repoPathMap?.[repository.full_name.toLowerCase()] ?? null,
+  );
+  const { openInEditor, openInTerminal, revealInFolder, cloneRepo, copyCloneCommand } =
+    useLocalWorkspacePlugin();
   const pluginActionMap = useMemo(() => {
     const map = new Map<string, RegisteredPluginAction>();
     for (const action of pluginActions) {
@@ -979,6 +1007,44 @@ const OverflowActionRow: React.FC<OverflowActionRowProps> = ({
           {overflowActionIds.map((id) => (
             <React.Fragment key={id}>{renderMenuActionNode(id)}</React.Fragment>
           ))}
+          {(localRepo || localWorkspaceSupported) && (
+            <>
+              <DropdownMenuSeparator />
+              {localRepo ? (
+                <>
+                  <DropdownMenuItem onSelect={() => void openInEditor(localRepo.path)}>
+                    <FolderGit2 className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+                    {t('localWorkspace.open-in-editor')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => void openInTerminal(localRepo.path)}>
+                    <Terminal className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+                    {t('localWorkspace.open-in-terminal')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => void revealInFolder(localRepo.path)}>
+                    <FolderOpen className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+                    {t('localWorkspace.reveal-in-folder')}
+                  </DropdownMenuItem>
+                </>
+              ) : (
+                <DropdownMenuItem
+                  onSelect={() =>
+                    void cloneRepo({
+                      htmlUrl: repository.html_url,
+                      repoName: repository.name,
+                      fullName: repository.full_name,
+                    })
+                  }
+                >
+                  <Download className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+                  {t('localWorkspace.clone-to-local')}
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem onSelect={() => void copyCloneCommand(repository.html_url)}>
+                <Copy className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+                {t('localWorkspace.copy-clone-command')}
+              </DropdownMenuItem>
+            </>
+          )}
           {hasActionsAboveUnstar ? <DropdownMenuSeparator /> : null}
           {isArchived ? (
             <Tooltip>
@@ -1042,6 +1108,10 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
   // 卡片可见字段（开发守则 §14）：未提供时按默认（显示）处理
   const cardFields = useAppStore((state) => state.repositoryCardFields);
   const savedActionPreferences = useAppStore((state) => state.repositoryCardActions);
+  const localRepo = useAppStore(
+    (state) => state.localWorkspace?.repoPathMap?.[repository.full_name.toLowerCase()] ?? null,
+  );
+  const { openInEditor: openLocalRepoInEditor } = useLocalWorkspacePlugin();
   const pluginActions = usePluginActions('repository-card');
   const actionPreferences = useMemo(
     () => normalizeRepositoryCardActions(savedActionPreferences, pluginActions.actions),
@@ -1570,8 +1640,8 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
   const cardClassName = useMemo(() => {
     const baseClasses =
       viewMode === 'list'
-        ? 'repository-card repository-card--list ui-card group relative px-4 py-3 transition-[background-color,color] duration-micro ease-out-subtle hover:duration-instant cursor-pointer'
-        : 'repository-card group flex h-full flex-col rounded-lg bg-raised p-3.5 shadow-elev-0 transition-[background-color,box-shadow] duration-micro ease-out-subtle hover:duration-instant hover:shadow-elev-1 cursor-pointer';
+        ? 'repository-card repository-card--list ui-card group relative min-w-0 px-4 py-3 transition-[background-color,color] duration-micro ease-out-subtle hover:duration-instant cursor-pointer'
+        : 'repository-card group flex h-full min-w-0 flex-col rounded-lg bg-raised p-3.5 shadow-elev-0 transition-[background-color,box-shadow] duration-micro ease-out-subtle hover:duration-instant hover:shadow-elev-1 cursor-pointer';
     const selectedClasses = isSelected
       ? viewMode === 'list'
         ? 'bg-fill-selected'
@@ -1580,6 +1650,56 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
     const exitingClasses = isExitingSelection && isSelected ? 'animate-selection-exit' : '';
     return `${baseClasses} ${selectedClasses} ${exitingClasses}`.trim();
   }, [isSelected, isExitingSelection, viewMode]);
+
+  const localBranchLabel = localRepo
+    ? t('localWorkspace.cloned-branch-badge', {
+        branch: localRepo.branch || 'HEAD',
+      })
+    : '';
+  const localBranchTitle = localRepo
+    ? localRepo.path
+      ? `${localBranchLabel}\n${localRepo.path}`
+      : localBranchLabel
+    : undefined;
+
+  const renderLocalCloneBadge = (mode: 'list' | 'grid') => {
+    if (!localRepo) return null;
+    const layoutClassName = mode === 'list' ? 'max-w-[12rem] min-w-0 shrink' : 'max-w-full min-w-0';
+    const baseBadgeClassName = `inline-flex h-5 ${layoutClassName} items-center gap-1 overflow-hidden rounded-xs bg-success-tint px-1.5 text-label-sm font-medium text-success`;
+    const badgeContent = (
+      <>
+        <FolderGit2 className="size-3 shrink-0" aria-hidden="true" />
+        <span className="min-w-0 truncate">{localBranchLabel}</span>
+      </>
+    );
+
+    if (selectionMode) {
+      return (
+        <span
+          data-testid="local-clone-badge"
+          title={localBranchTitle}
+          className={baseBadgeClassName}
+        >
+          {badgeContent}
+        </span>
+      );
+    }
+
+    return (
+      <button
+        type="button"
+        data-testid="local-clone-badge"
+        onClick={(event) => {
+          event.stopPropagation();
+          void openLocalRepoInEditor(localRepo.path);
+        }}
+        title={localBranchTitle}
+        className={`${baseBadgeClassName} transition-colors hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50`}
+      >
+        {badgeContent}
+      </button>
+    );
+  };
 
   const sharedOverflowActionRowProps: Omit<
     OverflowActionRowProps,
@@ -1699,28 +1819,38 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
         {/* 拖拽按钮 - 右上角 - 手机和平板端隐藏 */}
         {viewMode === 'list' && (
           <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-1.5">
-            {repository.custom_notes?.trim() && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setEditInitialSection('notes');
-                      setEditModalOpen(true);
-                    }}
-                    className="inline-flex h-5 shrink-0 items-center gap-1 rounded-xs bg-accent-tint/70 px-1.5 text-label-sm font-medium text-accent-text transition-colors hover:bg-accent-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                    aria-label={t('repositoryCard.open-personal-notes')}
-                  >
-                    <StickyNote className="size-3" aria-hidden="true" />
-                    <span>{t('repositoryCard.notes-badge')}</span>
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="top" className="max-w-xs whitespace-pre-wrap">
-                  {repository.custom_notes.trim().slice(0, 180)}
-                </TooltipContent>
-              </Tooltip>
-            )}
+            {repository.custom_notes?.trim() &&
+              (selectionMode ? (
+                <span
+                  title={repository.custom_notes.trim().slice(0, 180)}
+                  className="inline-flex h-5 shrink-0 items-center gap-1 rounded-xs bg-accent-tint/70 px-1.5 text-label-sm font-medium text-accent-text"
+                >
+                  <StickyNote className="size-3" aria-hidden="true" />
+                  <span>{t('repositoryCard.notes-badge')}</span>
+                </span>
+              ) : (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setEditInitialSection('notes');
+                        setEditModalOpen(true);
+                      }}
+                      className="inline-flex h-5 shrink-0 items-center gap-1 rounded-xs bg-accent-tint/70 px-1.5 text-label-sm font-medium text-accent-text transition-colors hover:bg-accent-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                      aria-label={t('repositoryCard.open-personal-notes')}
+                    >
+                      <StickyNote className="size-3" aria-hidden="true" />
+                      <span>{t('repositoryCard.notes-badge')}</span>
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" className="max-w-xs whitespace-pre-wrap">
+                    {repository.custom_notes.trim().slice(0, 180)}
+                  </TooltipContent>
+                </Tooltip>
+              ))}
+            {renderLocalCloneBadge('list')}
             {displayContent.isCustomized && (
               <span className="inline-flex h-5 shrink-0 items-center gap-1 rounded-xs bg-fill-hover px-1.5 text-label-sm font-medium text-secondary">
                 <PenLine className="size-3" />
@@ -1742,6 +1872,7 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
                   void handleAIAnalyze();
                 }}
                 triggerClassName="shrink-0"
+                selectionMode={selectionMode}
               />
             ) : displayContent.isAnalyzed ? (
               <span className="inline-flex h-5 shrink-0 items-center gap-1 rounded-xs bg-accent-tint px-1.5 text-label-sm font-medium text-accent-text">
@@ -1838,8 +1969,9 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
           (displayContent.isCustomized ||
             displayContent.isAnalysisFailed ||
             displayContent.isAnalyzed ||
-            Boolean(repository.custom_notes?.trim())))) && (
-        <div className={viewMode === 'list' ? 'mb-2' : 'mt-2 mb-2'}>
+            Boolean(repository.custom_notes?.trim()) ||
+            Boolean(localRepo)))) && (
+        <div className={viewMode === 'list' ? 'mb-2 min-w-0' : 'mt-2 mb-2 min-w-0'}>
           {showDescription && (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -1882,30 +2014,41 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
             (displayContent.isCustomized ||
               displayContent.isAnalysisFailed ||
               displayContent.isAnalyzed ||
-              Boolean(repository.custom_notes?.trim())) && (
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                {repository.custom_notes?.trim() && (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setEditInitialSection('notes');
-                          setEditModalOpen(true);
-                        }}
-                        className="inline-flex h-5 items-center gap-1 rounded-xs bg-accent-tint/70 px-1.5 text-label-sm font-medium text-accent-text transition-colors hover:bg-accent-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                        aria-label={t('repositoryCard.open-personal-notes')}
-                      >
-                        <StickyNote className="size-3" aria-hidden="true" />
-                        <span>{t('repositoryCard.notes-badge')}</span>
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top" className="max-w-xs whitespace-pre-wrap">
-                      {repository.custom_notes.trim().slice(0, 180)}
-                    </TooltipContent>
-                  </Tooltip>
-                )}
+              Boolean(repository.custom_notes?.trim()) ||
+              Boolean(localRepo)) && (
+              <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5">
+                {repository.custom_notes?.trim() &&
+                  (selectionMode ? (
+                    <span
+                      title={repository.custom_notes.trim().slice(0, 180)}
+                      className="inline-flex h-5 items-center gap-1 rounded-xs bg-accent-tint/70 px-1.5 text-label-sm font-medium text-accent-text"
+                    >
+                      <StickyNote className="size-3" aria-hidden="true" />
+                      <span>{t('repositoryCard.notes-badge')}</span>
+                    </span>
+                  ) : (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditInitialSection('notes');
+                            setEditModalOpen(true);
+                          }}
+                          className="inline-flex h-5 items-center gap-1 rounded-xs bg-accent-tint/70 px-1.5 text-label-sm font-medium text-accent-text transition-colors hover:bg-accent-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                          aria-label={t('repositoryCard.open-personal-notes')}
+                        >
+                          <StickyNote className="size-3" aria-hidden="true" />
+                          <span>{t('repositoryCard.notes-badge')}</span>
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent side="top" className="max-w-xs whitespace-pre-wrap">
+                        {repository.custom_notes.trim().slice(0, 180)}
+                      </TooltipContent>
+                    </Tooltip>
+                  ))}
+                {renderLocalCloneBadge('grid')}
                 {displayContent.isCustomized && (
                   <Tooltip>
                     <TooltipTrigger asChild>
@@ -1933,6 +2076,7 @@ const RepositoryCardComponent: React.FC<RepositoryCardProps> = ({
                     onRetry={() => {
                       void handleAIAnalyze();
                     }}
+                    selectionMode={selectionMode}
                   />
                 ) : displayContent.isAnalyzed ? (
                   displayContent.analyzedAt ? (
