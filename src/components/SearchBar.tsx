@@ -41,6 +41,8 @@ import {
   FolderGit2,
 } from 'lucide-react';
 import type { MobileRepositoryAnalysisActions } from './RepositoryList';
+import { ADOPTION_STATUSES, type AdoptionStatus } from '../types';
+import { ADOPTION_STATUS_META } from './adoptionStatusMeta';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { getPlatformDisplayName, getPlatformIcon } from './platformMeta';
 import { useAppStore, getOrderedCategories, type StarSyncProgress } from '../store/useAppStore';
@@ -103,6 +105,8 @@ import { LazyOverlayFallback } from './ui/lazy-overlay-fallback';
 import { LiveStatusRegion } from './ui/live-status-region';
 import { composeAccessibleName } from '../utils/accessibleName';
 import { StarAnalyticsOverviewSheet, StarHygieneCleanupModal } from './StarHygieneCleanupModal';
+import { useSimilarRepositorySearch } from '../features/repositories/hooks/useSimilarRepositorySearch';
+import { openAheadForkExplorer } from '../features/repositories/hooks/aheadForkExplorerBus';
 import { useStarHygieneCleanup } from '../features/repositories/hooks/useStarHygieneCleanup';
 import {
   getStarHygieneCandidates,
@@ -438,6 +442,7 @@ export const RepositoriesHeaderActions: React.FC<RepositoriesHeaderActionsProps>
     undoLatestBatch: undoLastAiBatchCommit,
   } = useAiBatchReview();
   const openAiBatchReview = () => setAiBatchReviewOpen(true);
+  const { findSimilarRepository, vectorSearchAvailable } = useSimilarRepositorySearch();
   const fallbackAIConfigStatus = useAIConfigStatus();
   const aiConfigStatus = analysisActions?.aiConfigStatus ?? fallbackAIConfigStatus;
 
@@ -800,6 +805,11 @@ export const RepositoriesHeaderActions: React.FC<RepositoriesHeaderActionsProps>
               orderedCategories.find((category) => category.id === categoryId)?.name ?? categoryId;
             applyAnalyticsDrilldown(categoryLabel, { selectedCategory: categoryId });
           }}
+          onFilterByAdoptionStatus={(status) => {
+            applyAnalyticsDrilldown(t(`repositories:adoption.status-${status}`), {
+              searchFilters: { adoptionStatuses: [status] },
+            });
+          }}
           onFilterUnanalyzed={() => {
             applyAnalyticsDrilldown(t('repositories:starAnalytics.unanalyzed-filter-label'), {
               searchFilters: { isAnalyzed: false },
@@ -815,6 +825,18 @@ export const RepositoriesHeaderActions: React.FC<RepositoriesHeaderActionsProps>
           }}
           onDeleteTombstone={(repoId) => {
             void removeTombstonesPermanently([repoId]);
+          }}
+          onExploreForks={(repo) => {
+            setAnalyticsOpen(false);
+            setAnalyticsFocusRepoId(null);
+            openAheadForkExplorer(repo);
+          }}
+          onFindSimilar={(repo) => {
+            if (vectorSearchAvailable) {
+              setAnalyticsOpen(false);
+              setAnalyticsFocusRepoId(null);
+            }
+            void findSimilarRepository(repo);
           }}
         />
       )}
@@ -1316,6 +1338,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     searchFilters.healthArchived,
     searchFilters.healthRecentActivity,
     searchFilters.healthHasLicense,
+    searchFilters.adoptionStatuses,
     searchCommitNonce,
     repositories,
     releaseSubscriptions,
@@ -1745,6 +1768,14 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     setSearchFilters({ licenses: newLicenses });
   };
 
+  const handleAdoptionStatusToggle = (status: AdoptionStatus) => {
+    const current = searchFilters.adoptionStatuses ?? [];
+    const next = current.includes(status)
+      ? current.filter((item) => item !== status)
+      : [...current, status];
+    setSearchFilters({ adoptionStatuses: next });
+  };
+
   const clearFilters = () => {
     cancelActiveAiSearch();
     clearRealTimeDebounce();
@@ -1856,6 +1887,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
         languages: [...searchFilters.languages],
         platforms: [...searchFilters.platforms],
         licenses: [...(searchFilters.licenses ?? [])],
+        adoptionStatuses: [...(searchFilters.adoptionStatuses ?? [])],
       },
       categoryId: selectedCategory,
     });
@@ -2918,9 +2950,9 @@ export const SearchBar: React.FC<SearchBarProps> = ({
           {/* Status Filters */}
           {hasVisibleStatusFilters && (
             <div>
-              <h4 className="mb-2 text-label-sm font-medium text-tertiary">
+              <h2 className="mb-2 text-label-sm font-medium text-tertiary">
                 {t('searchBar.status-filters')}
-              </h4>
+              </h2>
               <div className="flex flex-wrap gap-1.5">
                 {/* 已AI分析 - 仅在存在已分析仓库或当前已选择时显示，且与"分析失败"互斥 */}
                 {showAnalyzedChip && (
@@ -2942,7 +2974,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
                       >
                         <CircleCheckBig className="size-3.5" />
                         <span>{t('searchBar.ai-analyzed')}</span>
-                        <span className="text-caption opacity-70 tabular-nums">
+                        <span className="text-caption text-tertiary tabular-nums">
                           ({statusStats.analyzed})
                         </span>
                       </Button>
@@ -2972,7 +3004,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
                       >
                         <X className="size-3.5" />
                         <span>{t('searchBar.not-analyzed')}</span>
-                        <span className="text-caption opacity-70 tabular-nums">
+                        <span className="text-caption text-tertiary tabular-nums">
                           ({statusStats.notAnalyzed})
                         </span>
                       </Button>
@@ -3003,7 +3035,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
                       >
                         <CircleAlert className="size-3.5" />
                         <span>{t('searchBar.analysis-failed')}</span>
-                        <span className="text-caption opacity-70 tabular-nums">
+                        <span className="text-caption text-tertiary tabular-nums">
                           ({statusStats.failed})
                         </span>
                       </Button>
@@ -3033,7 +3065,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
                       >
                         <Bell className="size-3.5" />
                         <span>{t('searchBar.subscribed-to-releases')}</span>
-                        <span className="text-caption opacity-70 tabular-nums">
+                        <span className="text-caption text-tertiary tabular-nums">
                           ({statusStats.subscribed})
                         </span>
                       </Button>
@@ -3063,7 +3095,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
                       >
                         <BellOff className="size-3.5" />
                         <span>{t('searchBar.not-subscribed-to-releases')}</span>
-                        <span className="text-caption opacity-70 tabular-nums">
+                        <span className="text-caption text-tertiary tabular-nums">
                           ({statusStats.notSubscribed})
                         </span>
                       </Button>
@@ -3093,7 +3125,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
                       >
                         <PenLine className="size-3.5" />
                         <span>{t('searchBar.customized')}</span>
-                        <span className="text-caption opacity-70 tabular-nums">
+                        <span className="text-caption text-tertiary tabular-nums">
                           ({statusStats.edited})
                         </span>
                       </Button>
@@ -3124,7 +3156,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
                       >
                         <Lock className="size-3.5" />
                         <span>{t('searchBar.category-locked')}</span>
-                        <span className="text-caption opacity-70 tabular-nums">
+                        <span className="text-caption text-tertiary tabular-nums">
                           ({statusStats.locked})
                         </span>
                       </Button>
@@ -3155,7 +3187,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
                       >
                         <LockOpen className="size-3.5" />
                         <span>{t('searchBar.category-unlocked')}</span>
-                        <span className="text-caption opacity-70 tabular-nums">
+                        <span className="text-caption text-tertiary tabular-nums">
                           ({statusStats.notLocked})
                         </span>
                       </Button>
@@ -3190,9 +3222,9 @@ export const SearchBar: React.FC<SearchBarProps> = ({
           {/* Platforms */}
           {availablePlatforms.length > 0 && (
             <div>
-              <h4 className="mb-2 text-label-sm font-medium text-tertiary">
+              <h2 className="mb-2 text-label-sm font-medium text-tertiary">
                 {t('searchBar.supported-platforms')}
-              </h4>
+              </h2>
               <div className="flex flex-wrap gap-1.5">
                 {availablePlatforms.map((platform) => (
                   <Button
@@ -3217,9 +3249,9 @@ export const SearchBar: React.FC<SearchBarProps> = ({
           {/* Licenses */}
           {availableLicenses.length > 0 && (
             <div>
-              <h4 className="mb-2 text-label-sm font-medium text-tertiary">
+              <h2 className="mb-2 text-label-sm font-medium text-tertiary">
                 {t('searchBar.license')}
-              </h4>
+              </h2>
               <div className="flex flex-wrap gap-1.5">
                 {availableLicenses.map((license) => (
                   <Button
@@ -3260,9 +3292,9 @@ export const SearchBar: React.FC<SearchBarProps> = ({
 
           {/* Star Range */}
           <div>
-            <h4 className="mb-2 text-label-sm font-medium text-tertiary">
+            <h2 className="mb-2 text-label-sm font-medium text-tertiary">
               {t('searchBar.star-count-range')}
-            </h4>
+            </h2>
             <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-3">
               <div className="flex items-center gap-2">
                 <label htmlFor="minimum-stars" className="text-label text-secondary">
@@ -3325,12 +3357,44 @@ export const SearchBar: React.FC<SearchBarProps> = ({
             </div>
           </div>
 
+          {/* Adoption Status Multi-Select Filter */}
+          <div>
+            <h2 className="mb-2 text-label-sm font-medium text-tertiary">
+              {t('repositories:adoption.filter-heading')}
+            </h2>
+            <div className="flex flex-wrap gap-1.5" data-testid="filter-adoption-statuses">
+              {ADOPTION_STATUSES.map((statusOption) => {
+                const isSelected = (searchFilters.adoptionStatuses ?? []).includes(statusOption);
+                const meta = ADOPTION_STATUS_META[statusOption];
+                return (
+                  <Button
+                    key={statusOption}
+                    type="button"
+                    onClick={() => handleAdoptionStatusToggle(statusOption)}
+                    aria-pressed={isSelected}
+                    variant="ghost"
+                    data-testid={`filter-adoption-${statusOption}`}
+                    className={`${filterChipBaseClass} ${
+                      isSelected ? filterChipActiveClass : filterChipInactiveClass
+                    }`}
+                  >
+                    <span
+                      className={`size-2 shrink-0 rounded-full ${meta.dotClassName}`}
+                      aria-hidden="true"
+                    />
+                    <span>{t(`repositories:adoption.status-${statusOption}`)}</span>
+                  </Button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Repository Health 客观事实过滤（见 src/utils/repositoryHealth.ts）。
               这里刻意不放「健康 / 不健康」之类主观筛选，只按可验证事实过滤。 */}
           <div>
-            <h4 className="mb-2 text-label-sm font-medium text-tertiary">
+            <h2 className="mb-2 text-label-sm font-medium text-tertiary">
               {t('searchBar.repository-health-facts')}
-            </h4>
+            </h2>
             <div className="flex flex-wrap gap-1.5">
               <Tooltip>
                 <TooltipTrigger asChild>

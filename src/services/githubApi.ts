@@ -20,13 +20,25 @@ import {
   GitHubNotificationThread,
   GitHubFollowingUser,
   GitHubStarredWithTimestamp,
+  UpstreamContributionPr,
+  UpstreamContributionPrCiStatus,
+  UpstreamContributionPrMap,
+  UpstreamContributionPrReviewDecision,
+  UpstreamContributionPrState,
 } from '../types';
 import {
   classifyCompareResponse,
   createDetachedForkResult,
   createFailedForkResult,
+  createUpstreamMissingForkResult,
   type CompareApiPayload,
 } from '../features/forks/application/forkSyncClassification';
+import type {
+  AheadForkCommitItem,
+  AheadForkRateLimitInfo,
+  AheadForkRepoSummary,
+  AheadForkUpstreamContext,
+} from '../features/repositories/application/aheadForkExplorer';
 export {
   normalizeWorkflowState,
   isWorkflowRunnable,
@@ -44,6 +56,12 @@ import { createCombinedAbortController, isAbortError } from '../utils/abortUtils
 import { translateBackendError } from '../utils/backendErrors';
 import { githubStatusStore, type GitHubSyncSource } from '../hooks/githubStatusStore';
 import type { GistRevisionSnapshot, GistRevisionSummary } from '../types/gistExtensions';
+import type {
+  CommitActivity52wStatus,
+  RepositoryHealthEnrichment,
+  RepositorySecurityAdvisory,
+  SecurityAdvisorySeverity,
+} from '../types/health';
 import type { RepoMonitorHealth, RepoReleaseRule } from '../types/releaseMonitor';
 import { shouldIncludeRelease } from '../features/releases/application/releaseRuleEngine';
 
@@ -4313,7 +4331,14 @@ export class GitHubApiService {
     branch: string,
     parentFullName?: string,
     signal?: AbortSignal,
-    options?: { forkArchived?: boolean; parentArchived?: boolean; parentHtmlUrl?: string },
+    options?: {
+      forkArchived?: boolean;
+      parentArchived?: boolean;
+      parentHtmlUrl?: string;
+      parentDefaultBranch?: string;
+      upstreamBranch?: string;
+      isNonDefaultBranch?: boolean;
+    },
   ): Promise<ForkSyncCheckResult> {
     if (signal?.aborted) {
       throw new DOMException('The operation was aborted.', 'AbortError');
@@ -4322,8 +4347,11 @@ export class GitHubApiService {
     let parentOwner = '';
     let resultParentFullName = parentFullName;
     let resultParentHtmlUrl: string | undefined = options?.parentHtmlUrl;
+    let resultParentDefaultBranch: string | undefined = options?.parentDefaultBranch?.trim();
     let forkArchived = Boolean(options?.forkArchived);
     let parentArchived: boolean | undefined = options?.parentArchived;
+    let compareParentBranch = options?.upstreamBranch?.trim() || branch;
+    let compareAttempted = false;
 
     try {
       if (parentFullName) {
@@ -4331,10 +4359,12 @@ export class GitHubApiService {
       } else {
         const repoData = await this.makeRequest<{
           archived?: boolean;
+          default_branch?: string;
           parent?: {
             owner: { login: string };
             full_name: string;
             html_url: string;
+            default_branch?: string;
             archived?: boolean;
           };
         }>(`/repos/${owner}/${repo}`, { operationTag: 'fork' }, signal);
@@ -4349,11 +4379,28 @@ export class GitHubApiService {
         parentOwner = repoData.parent.owner.login;
         resultParentFullName = repoData.parent.full_name;
         resultParentHtmlUrl = repoData.parent.html_url;
+        resultParentDefaultBranch = repoData.parent.default_branch?.trim();
         parentArchived = Boolean(repoData.parent.archived);
+        if (
+          !options?.upstreamBranch &&
+          resultParentDefaultBranch &&
+          branch === (repoData.default_branch?.trim() || branch)
+        ) {
+          compareParentBranch = resultParentDefaultBranch;
+        }
       }
 
+      const encodedBranch = branch
+        .split('/')
+        .map((segment) => encodeURIComponent(segment))
+        .join('/');
+      const encodedParentBranch = compareParentBranch
+        .split('/')
+        .map((segment) => encodeURIComponent(segment))
+        .join('/');
+      compareAttempted = true;
       const compareData = await this.makeRequest<CompareApiPayload>(
-        `/repos/${owner}/${repo}/compare/${parentOwner}:${branch}...${owner}:${branch}`,
+        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/compare/${encodeURIComponent(parentOwner)}:${encodedParentBranch}...${encodeURIComponent(owner)}:${encodedBranch}`,
         { operationTag: 'fork' },
         signal,
       );
@@ -4361,6 +4408,7 @@ export class GitHubApiService {
       return classifyCompareResponse(compareData, {
         parentFullName: resultParentFullName,
         parentHtmlUrl: resultParentHtmlUrl,
+        parentDefaultBranch: resultParentDefaultBranch,
         forkArchived,
         parentArchived,
       });
@@ -4371,11 +4419,22 @@ export class GitHubApiService {
       ) {
         throw error;
       }
+      const errorStatus = (error as { status?: number } | null)?.status;
+      if (compareAttempted && errorStatus === 404 && options?.isNonDefaultBranch) {
+        return createUpstreamMissingForkResult({
+          parentFullName: resultParentFullName,
+          parentHtmlUrl: resultParentHtmlUrl,
+          parentDefaultBranch: resultParentDefaultBranch,
+          forkArchived,
+          parentArchived,
+        });
+      }
       logger.warn('githubApi', `Failed to check sync status for ${owner}/${repo}`, error);
       const errorReason = error instanceof Error ? error.message : String(error);
       return createFailedForkResult(errorReason, {
         parentFullName: resultParentFullName,
         parentHtmlUrl: resultParentHtmlUrl,
+        parentDefaultBranch: resultParentDefaultBranch,
         forkArchived,
         parentArchived,
       });
@@ -4496,6 +4555,298 @@ export class GitHubApiService {
   }
 
   /**
+   * Queries recent pull requests authored by the authenticated viewer via GraphQL
+   * (`viewer.pullRequests`) and filters client-side for upstream contribution PRs
+   * originating from `ownerForks` into their corresponding upstream parent/source repo.
+   * Deliberately uses `/graphql` rather than `/search/issues` to avoid Search API rate limits.
+   */
+  async graphqlFetchViewerUpstreamPullRequests(
+    ownerForks: ForkRepo[],
+    options: {
+      signal?: AbortSignal;
+      first?: number;
+      maxPages?: number;
+    } = {},
+  ): Promise<UpstreamContributionPrMap> {
+    if (!Array.isArray(ownerForks) || ownerForks.length === 0) {
+      return {};
+    }
+
+    const forkLookup = new Map<string, { fork: ForkRepo; upstreamNames: Set<string> }>();
+    for (const fork of ownerForks) {
+      if (!fork.fork || !fork.full_name) continue;
+      const upstreamNames = new Set<string>();
+      if (fork.parent?.full_name) upstreamNames.add(fork.parent.full_name.toLowerCase());
+      if (fork.source?.full_name) upstreamNames.add(fork.source.full_name.toLowerCase());
+      if (upstreamNames.size === 0) continue;
+      forkLookup.set(fork.full_name.toLowerCase(), { fork, upstreamNames });
+    }
+    if (forkLookup.size === 0) {
+      return {};
+    }
+
+    const first = Math.min(100, Math.max(1, options.first ?? 50));
+    const maxPages = Math.min(5, Math.max(1, options.maxPages ?? 3));
+    const query = `query ViewerUpstreamPullRequests($first: Int!, $after: String) {
+  viewer {
+    pullRequests(first: $first, after: $after, orderBy: { field: UPDATED_AT, direction: DESC }) {
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+      nodes {
+        number
+        title
+        url
+        state
+        isDraft
+        reviewDecision
+        headRefName
+        baseRefName
+        mergedAt
+        updatedAt
+        headRef {
+          name
+        }
+        headRepository {
+          nameWithOwner
+        }
+        baseRepository {
+          nameWithOwner
+        }
+        commits(last: 1) {
+          nodes {
+            commit {
+              statusCheckRollup {
+                state
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}`;
+
+    const VALID_STATES = new Set<UpstreamContributionPrState>(['OPEN', 'MERGED', 'CLOSED']);
+    const VALID_REVIEWS = new Set<Exclude<UpstreamContributionPrReviewDecision, null>>([
+      'APPROVED',
+      'CHANGES_REQUESTED',
+      'REVIEW_REQUIRED',
+    ]);
+    const VALID_CI = new Set<Exclude<UpstreamContributionPrCiStatus, null>>([
+      'SUCCESS',
+      'FAILURE',
+      'PENDING',
+      'ERROR',
+      'EXPECTED',
+    ]);
+
+    const grouped: UpstreamContributionPrMap = {};
+    const seenPrKeys = new Set<string>();
+    let afterCursor: string | null = null;
+
+    for (let page = 0; page < maxPages; page += 1) {
+      if (options.signal?.aborted) {
+        throw new DOMException('The operation was aborted.', 'AbortError');
+      }
+
+      const variables: { first: number; after?: string } = { first };
+      if (afterCursor) {
+        variables.after = afterCursor;
+      }
+
+      const response = await this.makeRequest<{
+        data?: {
+          viewer?: {
+            pullRequests?: {
+              pageInfo?: {
+                hasNextPage?: boolean;
+                endCursor?: string | null;
+              } | null;
+              nodes?: Array<Record<string, unknown> | null>;
+            } | null;
+          } | null;
+        } | null;
+        errors?: Array<{ message?: string }>;
+      }>(
+        '/graphql',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query, variables }),
+          operationTag: 'fork-upstream-pr-graphql',
+        },
+        options.signal,
+      );
+
+      const pullRequestsConnection = response?.data?.viewer?.pullRequests;
+      const nodes = pullRequestsConnection?.nodes;
+      if (!Array.isArray(nodes)) {
+        if (page === 0) {
+          if (Array.isArray(response?.errors) && response.errors.length > 0) {
+            const message = response.errors
+              .map((e) => e.message ?? '')
+              .filter(Boolean)
+              .join('; ');
+            throw new Error(message || 'GraphQL viewer.pullRequests returned empty data');
+          }
+          return {};
+        }
+        break;
+      }
+
+      for (const rawNode of nodes) {
+        if (!rawNode || typeof rawNode !== 'object') continue;
+        const headRepo = rawNode.headRepository as { nameWithOwner?: unknown } | null | undefined;
+        const baseRepo = rawNode.baseRepository as { nameWithOwner?: unknown } | null | undefined;
+        const headRepoFullName =
+          typeof headRepo?.nameWithOwner === 'string' ? headRepo.nameWithOwner.trim() : '';
+        const baseRepoFullName =
+          typeof baseRepo?.nameWithOwner === 'string' ? baseRepo.nameWithOwner.trim() : '';
+        if (!headRepoFullName || !baseRepoFullName) continue;
+
+        const headKey = headRepoFullName.toLowerCase();
+        const baseKey = baseRepoFullName.toLowerCase();
+        if (headKey === baseKey) continue;
+
+        const matched = forkLookup.get(headKey);
+        if (!matched || !matched.upstreamNames.has(baseKey)) continue;
+
+        const rawState = typeof rawNode.state === 'string' ? rawNode.state.toUpperCase() : '';
+        if (!VALID_STATES.has(rawState as UpstreamContributionPrState)) continue;
+
+        const number =
+          typeof rawNode.number === 'number' && Number.isFinite(rawNode.number)
+            ? rawNode.number
+            : 0;
+        const title = typeof rawNode.title === 'string' ? rawNode.title : '';
+        const url = typeof rawNode.url === 'string' ? rawNode.url : '';
+        const headRefName = typeof rawNode.headRefName === 'string' ? rawNode.headRefName : '';
+        const baseRefName = typeof rawNode.baseRefName === 'string' ? rawNode.baseRefName : '';
+        if (!number || !url || !headRefName) continue;
+
+        const dedupeKey = `${baseKey}#${number}`;
+        if (seenPrKeys.has(dedupeKey)) continue;
+        seenPrKeys.add(dedupeKey);
+
+        const rawReview =
+          typeof rawNode.reviewDecision === 'string' ? rawNode.reviewDecision.toUpperCase() : '';
+        const reviewDecision: UpstreamContributionPrReviewDecision = VALID_REVIEWS.has(
+          rawReview as Exclude<UpstreamContributionPrReviewDecision, null>,
+        )
+          ? (rawReview as UpstreamContributionPrReviewDecision)
+          : null;
+
+        const commitsObj = rawNode.commits as
+          | {
+              nodes?: Array<{
+                commit?: { statusCheckRollup?: { state?: unknown } | null } | null;
+              } | null>;
+            }
+          | null
+          | undefined;
+        const rawCi = commitsObj?.nodes?.[0]?.commit?.statusCheckRollup?.state;
+        const upperCi = typeof rawCi === 'string' ? rawCi.toUpperCase() : '';
+        const ciStatus: UpstreamContributionPrCiStatus = VALID_CI.has(
+          upperCi as Exclude<UpstreamContributionPrCiStatus, null>,
+        )
+          ? (upperCi as UpstreamContributionPrCiStatus)
+          : null;
+
+        const headRef = rawNode.headRef as { name?: unknown } | null | undefined;
+        const headBranchExists =
+          typeof headRef?.name === 'string' && headRef.name.trim().length > 0;
+
+        const pr: UpstreamContributionPr = {
+          number,
+          title,
+          url,
+          state: rawState as UpstreamContributionPrState,
+          isDraft: Boolean(rawNode.isDraft),
+          reviewDecision,
+          ciStatus,
+          headRefName,
+          baseRefName,
+          headRepoFullName,
+          baseRepoFullName,
+          mergedAt: typeof rawNode.mergedAt === 'string' ? rawNode.mergedAt : null,
+          updatedAt: typeof rawNode.updatedAt === 'string' ? rawNode.updatedAt : '',
+          headBranchExists,
+        };
+
+        const forkId = matched.fork.id;
+        if (!grouped[forkId]) grouped[forkId] = [];
+        grouped[forkId].push(pr);
+      }
+
+      const pageInfo = pullRequestsConnection?.pageInfo;
+      const nextCursor =
+        typeof pageInfo?.endCursor === 'string' && pageInfo.endCursor.trim().length > 0
+          ? pageInfo.endCursor.trim()
+          : null;
+      if (!pageInfo?.hasNextPage || !nextCursor) {
+        break;
+      }
+      afterCursor = nextCursor;
+    }
+
+    return grouped;
+  }
+
+  /**
+   * Deletes a non-default branch ref (`DELETE /repos/{owner}/{repo}/git/refs/heads/{branch}`).
+   * Refuses to delete the repository's default branch. Treats 404/422 as idempotent success.
+   */
+  async deleteBranchRef(
+    owner: string,
+    repo: string,
+    branch: string,
+    options: {
+      defaultBranch: string;
+      signal?: AbortSignal;
+    },
+  ): Promise<{ deleted: boolean; alreadyDeleted?: boolean }> {
+    const trimmedBranch = (branch || '').trim();
+    const trimmedDefault = (options.defaultBranch || '').trim();
+    // Fail closed: without a known default branch we cannot prove this is not it.
+    if (!trimmedBranch || !trimmedDefault || trimmedBranch === trimmedDefault) {
+      throw new Error('CANNOT_DELETE_DEFAULT_BRANCH');
+    }
+
+    const encodedRefPath = trimmedBranch
+      .split('/')
+      .map((segment) => encodeURIComponent(segment))
+      .join('/');
+
+    try {
+      await this.makeRequest<void>(
+        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/refs/heads/${encodedRefPath}`,
+        {
+          method: 'DELETE',
+          operationTag: 'fork',
+        },
+        options.signal,
+      );
+      return { deleted: true };
+    } catch (error) {
+      if (error instanceof GitHubTokenPermissionError) {
+        throw new GitHubRepositoryPermissionError('repo', error.message, 403);
+      }
+      if (error instanceof Error) {
+        const msg = error.message;
+        if (/\b404\b|\b422\b|Reference does not exist|Not Found/i.test(msg)) {
+          return { deleted: true, alreadyDeleted: true };
+        }
+        if (/\b403\b/.test(msg)) {
+          throw new GitHubRepositoryPermissionError('repo', msg, 403);
+        }
+      }
+      throw error;
+    }
+  }
+
+  /**
    * Archives a repository (`PATCH /repos/{owner}/{repo}` with `{ archived: true }`).
    */
   async archiveRepository(owner: string, repo: string, signal?: AbortSignal): Promise<void> {
@@ -4544,5 +4895,550 @@ export class GitHubApiService {
       }
       throw error;
     }
+  }
+
+  /**
+   * Fetches repository community profile (`GET /repos/{owner}/{repo}/community/profile`).
+   * Returns objective presence flags for README, Security Policy, and Docs/Contributing.
+   */
+  async getRepositoryCommunityProfile(
+    owner: string,
+    repo: string,
+    signal?: AbortSignal,
+  ): Promise<{ hasReadme?: boolean; hasSecurityPolicy?: boolean; hasDocs?: boolean }> {
+    const data = await this.makeRequest<{
+      documentation?: string | null;
+      files?: {
+        readme?: unknown;
+        contributing?: unknown;
+        code_of_conduct?: unknown;
+        security?: unknown;
+      };
+    }>(
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/community/profile`,
+      { method: 'GET' },
+      signal,
+    );
+    const files = data?.files ?? {};
+    return {
+      hasReadme: Boolean(files.readme),
+      hasSecurityPolicy: Boolean(files.security),
+      hasDocs: Boolean(data?.documentation) || Boolean(files.contributing),
+    };
+  }
+
+  /**
+   * Fetches published public security advisories (`GET /repos/{owner}/{repo}/security-advisories`).
+   * Returns `null` when unavailable (e.g. 404/403).
+   */
+  async getRepositorySecurityAdvisories(
+    owner: string,
+    repo: string,
+    signal?: AbortSignal,
+  ): Promise<RepositorySecurityAdvisory[] | null> {
+    try {
+      const data = await this.makeRequest<
+        Array<{
+          ghsa_id?: string;
+          cve_id?: string | null;
+          severity?: string;
+          summary?: string;
+          published_at?: string | null;
+          html_url?: string;
+        }>
+      >(
+        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/security-advisories?per_page=20`,
+        { method: 'GET' },
+        signal,
+      );
+      if (!Array.isArray(data)) return null;
+      const normalizeSeverity = (raw?: string): SecurityAdvisorySeverity => {
+        const lower = (raw ?? '').toLowerCase();
+        if (lower === 'critical' || lower === 'high' || lower === 'medium' || lower === 'low') {
+          return lower;
+        }
+        return 'unknown';
+      };
+      return data
+        .filter((item) => typeof item?.ghsa_id === 'string' && item.ghsa_id.trim() !== '')
+        .map((item) => ({
+          ghsaId: item.ghsa_id!.trim(),
+          cveId: typeof item.cve_id === 'string' && item.cve_id.trim() ? item.cve_id.trim() : null,
+          severity: normalizeSeverity(item.severity),
+          summary: typeof item.summary === 'string' ? item.summary.trim() : '',
+          publishedAt: typeof item.published_at === 'string' ? item.published_at : null,
+          htmlUrl:
+            typeof item.html_url === 'string' && item.html_url
+              ? item.html_url
+              : `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/security/advisories/${encodeURIComponent(item.ghsa_id!)}`,
+        }));
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Fetches 52-week weekly commit counts (`GET /repos/{owner}/{repo}/stats/commit_activity`).
+   * Retries once after a short delay when GitHub returns HTTP 202 (statistics computing).
+   */
+  async getRepositoryCommitActivity(
+    owner: string,
+    repo: string,
+    signal?: AbortSignal,
+    retryDelayMs = 1500,
+  ): Promise<{ weeks: number[] | null; status: CommitActivity52wStatus }> {
+    const endpoint = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/stats/commit_activity`;
+    const attempt = async (): Promise<{
+      weeks: number[] | null;
+      status: CommitActivity52wStatus;
+    }> => {
+      const { data, headers } = await this.makeRequestWithHeaders<Array<{ total?: number }> | null>(
+        endpoint,
+        { method: 'GET' },
+        signal,
+      );
+      if (headers.status === 202 || !Array.isArray(data)) {
+        return { weeks: null, status: 'computing' };
+      }
+      const weeks = data.map((bucket) =>
+        typeof bucket?.total === 'number' && Number.isFinite(bucket.total) && bucket.total >= 0
+          ? Math.floor(bucket.total)
+          : 0,
+      );
+      return { weeks, status: 'ready' };
+    };
+
+    try {
+      const first = await attempt();
+      if (first.status !== 'computing') return first;
+
+      await new Promise<void>((resolve, reject) => {
+        if (signal?.aborted) {
+          reject(createAbortError());
+          return;
+        }
+        const timer = setTimeout(() => {
+          signal?.removeEventListener('abort', onAbort);
+          resolve();
+        }, retryDelayMs);
+        const onAbort = () => {
+          clearTimeout(timer);
+          reject(createAbortError());
+        };
+        signal?.addEventListener('abort', onAbort, { once: true });
+      });
+
+      return await attempt();
+    } catch (error) {
+      if (isAbortError(error)) throw error;
+      return { weeks: null, status: 'unavailable' };
+    }
+  }
+
+  /**
+   * On-demand enrichment orchestrator for RepositoryHealthPanel.
+   * All sub-requests are best-effort and isolated via Promise.allSettled so partial failures
+   * leave only those specific facts undefined ("Unknown").
+   */
+  async getRepositoryHealthEnrichment(
+    owner: string,
+    repo: string,
+    options?: {
+      defaultBranch?: string;
+      signal?: AbortSignal;
+      includeBase?: boolean;
+      includeAdvisories?: boolean;
+      commitActivityRetryDelayMs?: number;
+    },
+  ): Promise<RepositoryHealthEnrichment> {
+    const signal = options?.signal;
+    const includeBase = options?.includeBase ?? true;
+    const includeAdvisories = options?.includeAdvisories ?? true;
+    const encodedOwner = encodeURIComponent(owner);
+    const encodedRepo = encodeURIComponent(repo);
+
+    const parseLastPageCount = (linkHeader: string | null, itemCount: number): number => {
+      if (linkHeader) {
+        const match = linkHeader.match(/[?&]page=(\d+)>;\s*rel="last"/);
+        if (match) {
+          const parsed = Number.parseInt(match[1], 10);
+          if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+        }
+      }
+      return itemCount;
+    };
+
+    const result: RepositoryHealthEnrichment = {
+      fetchedAt: new Date().toISOString(),
+    };
+
+    const tasks: Promise<void>[] = [];
+
+    if (includeBase) {
+      tasks.push(
+        this.getRepositoryCommunityProfile(owner, repo, signal)
+          .then((profile) => {
+            if (profile.hasReadme !== undefined) result.hasReadme = profile.hasReadme;
+            if (profile.hasSecurityPolicy !== undefined) {
+              result.hasSecurityPolicy = profile.hasSecurityPolicy;
+            }
+            if (profile.hasDocs !== undefined) result.hasDocs = profile.hasDocs;
+          })
+          .catch(() => undefined),
+      );
+
+      tasks.push(
+        this.getRepositoryCommitActivity(owner, repo, signal, options?.commitActivityRetryDelayMs)
+          .then(({ weeks, status }) => {
+            result.commitActivity52w = weeks;
+            result.commitActivityStatus = status;
+            if (Array.isArray(weeks) && weeks.length > 0) {
+              const last4 = weeks.slice(-4);
+              result.recentCommitCount = last4.reduce((sum, n) => sum + n, 0);
+            }
+          })
+          .catch(() => {
+            result.commitActivity52w = null;
+            result.commitActivityStatus = 'unavailable';
+          }),
+      );
+
+      const branchQuery = options?.defaultBranch
+        ? `&sha=${encodeURIComponent(options.defaultBranch)}`
+        : '';
+      tasks.push(
+        this.makeRequest<
+          Array<{ commit?: { committer?: { date?: string }; author?: { date?: string } } }>
+        >(
+          `/repos/${encodedOwner}/${encodedRepo}/commits?per_page=1${branchQuery}`,
+          { method: 'GET' },
+          signal,
+        )
+          .then((commits) => {
+            if (Array.isArray(commits) && commits.length > 0) {
+              const latest = commits[0];
+              result.latestCommitAt =
+                latest?.commit?.committer?.date ?? latest?.commit?.author?.date ?? null;
+            } else if (Array.isArray(commits)) {
+              result.latestCommitAt = null;
+            }
+          })
+          .catch(() => undefined),
+      );
+
+      tasks.push(
+        this.makeRequestWithHeaders<unknown[]>(
+          `/repos/${encodedOwner}/${encodedRepo}/contributors?per_page=1&anon=1`,
+          { method: 'GET' },
+          signal,
+        )
+          .then(({ data, headers }) => {
+            const count = Array.isArray(data) ? data.length : 0;
+            result.contributors = parseLastPageCount(headers.link, count);
+          })
+          .catch(() => undefined),
+      );
+
+      tasks.push(
+        this.makeRequest<{ total_count?: number }>(
+          `/repos/${encodedOwner}/${encodedRepo}/actions/workflows?per_page=1`,
+          { method: 'GET' },
+          signal,
+        )
+          .then((workflows) => {
+            if (typeof workflows?.total_count === 'number') {
+              result.hasCI = workflows.total_count > 0;
+            }
+          })
+          .catch(() => undefined),
+      );
+
+      tasks.push(
+        this.makeRequest<{ total_count?: number }>(
+          `/search/issues?q=${encodeURIComponent(`repo:${owner}/${repo} is:issue is:closed`)}&per_page=1`,
+          { method: 'GET' },
+          signal,
+        )
+          .then((searchData) => {
+            if (typeof searchData?.total_count === 'number') {
+              result.closedIssues = searchData.total_count;
+            }
+          })
+          .catch(() => undefined),
+      );
+    }
+
+    if (includeAdvisories) {
+      tasks.push(
+        this.getRepositorySecurityAdvisories(owner, repo, signal)
+          .then((advisories) => {
+            result.securityAdvisories = advisories;
+          })
+          .catch(() => {
+            result.securityAdvisories = null;
+          }),
+      );
+    }
+
+    await Promise.allSettled(tasks);
+    return result;
+  }
+
+  getRateLimitSnapshot(): AheadForkRateLimitInfo {
+    return {
+      remaining: this.rateLimitRemaining,
+      limit: null,
+      resetAt: this.rateLimitReset !== null ? this.rateLimitReset * 1000 : null,
+    };
+  }
+
+  private mapRawAheadForkRepo(raw: Record<string, unknown>): AheadForkRepoSummary {
+    const ownerRaw = (raw.owner ?? {}) as Record<string, unknown>;
+    const licenseRaw = raw.license as { spdx_id?: string | null; key?: string | null } | null;
+    const rawSpdx = licenseRaw?.spdx_id;
+    const license =
+      typeof rawSpdx === 'string' && rawSpdx && rawSpdx !== 'NOASSERTION' ? rawSpdx : null;
+    const forksCount =
+      typeof raw.forks_count === 'number'
+        ? raw.forks_count
+        : typeof raw.forks === 'number'
+          ? raw.forks
+          : 0;
+    return {
+      id: Number(raw.id ?? 0),
+      name: String(raw.name ?? ''),
+      full_name: String(raw.full_name ?? ''),
+      description: typeof raw.description === 'string' ? raw.description : null,
+      html_url: String(raw.html_url ?? ''),
+      stargazers_count: Number(raw.stargazers_count ?? 0),
+      forks_count: forksCount,
+      forks: forksCount,
+      language: typeof raw.language === 'string' ? raw.language : null,
+      created_at: typeof raw.created_at === 'string' ? raw.created_at : '',
+      updated_at: typeof raw.updated_at === 'string' ? raw.updated_at : '',
+      pushed_at: typeof raw.pushed_at === 'string' ? raw.pushed_at : '',
+      default_branch:
+        typeof raw.default_branch === 'string' && raw.default_branch.trim()
+          ? raw.default_branch.trim()
+          : 'main',
+      archived: Boolean(raw.archived),
+      fork: Boolean(raw.fork),
+      owner: {
+        login: String(ownerRaw.login ?? ''),
+        avatar_url: String(ownerRaw.avatar_url ?? ''),
+      },
+      topics: Array.isArray(raw.topics)
+        ? raw.topics.filter((topic): topic is string => typeof topic === 'string')
+        : [],
+      license,
+      open_issues_count:
+        typeof raw.open_issues_count === 'number' ? raw.open_issues_count : undefined,
+    };
+  }
+
+  async getRepositoryWithUpstream(
+    owner: string,
+    repo: string,
+    signal?: AbortSignal,
+  ): Promise<{ context: AheadForkUpstreamContext; rateLimit: AheadForkRateLimitInfo }> {
+    const encodedOwner = encodeURIComponent(owner);
+    const encodedRepo = encodeURIComponent(repo);
+    const { data, headers } = await this.makeRequestWithHeaders<Record<string, unknown>>(
+      `/repos/${encodedOwner}/${encodedRepo}`,
+      { operationTag: 'ahead-fork-explorer' },
+      signal,
+    );
+    const currentRepo = this.mapRawAheadForkRepo(data);
+    const parent =
+      data.parent && typeof data.parent === 'object'
+        ? this.mapRawAheadForkRepo(data.parent as Record<string, unknown>)
+        : null;
+    const source =
+      data.source && typeof data.source === 'object'
+        ? this.mapRawAheadForkRepo(data.source as Record<string, unknown>)
+        : null;
+    return {
+      context: { currentRepo, parent, source },
+      rateLimit: {
+        remaining: headers.rateLimitRemaining ?? this.rateLimitRemaining,
+        limit: null,
+        resetAt: this.rateLimitReset !== null ? this.rateLimitReset * 1000 : null,
+      },
+    };
+  }
+
+  async getRepositoryForksPage(
+    owner: string,
+    repo: string,
+    options: { sort?: 'stargazers' | 'newest'; perPage?: number; page?: number } = {},
+    signal?: AbortSignal,
+  ): Promise<{ forks: AheadForkRepoSummary[]; rateLimit: AheadForkRateLimitInfo }> {
+    const encodedOwner = encodeURIComponent(owner);
+    const encodedRepo = encodeURIComponent(repo);
+    const sort = options.sort ?? 'stargazers';
+    const perPage = Math.max(1, Math.min(100, options.perPage ?? 50));
+    const page = Math.max(1, options.page ?? 1);
+    const { data, headers } = await this.makeRequestWithHeaders<Array<Record<string, unknown>>>(
+      `/repos/${encodedOwner}/${encodedRepo}/forks?sort=${encodeURIComponent(sort)}&per_page=${perPage}&page=${page}`,
+      { operationTag: 'ahead-fork-explorer' },
+      signal,
+    );
+    const forks = Array.isArray(data) ? data.map((item) => this.mapRawAheadForkRepo(item)) : [];
+    return {
+      forks,
+      rateLimit: {
+        remaining: headers.rateLimitRemaining ?? this.rateLimitRemaining,
+        limit: null,
+        resetAt: this.rateLimitReset !== null ? this.rateLimitReset * 1000 : null,
+      },
+    };
+  }
+
+  async compareRepositoryRefs(
+    owner: string,
+    repo: string,
+    baseRef: string,
+    headRef: string,
+    signal?: AbortSignal,
+  ): Promise<{
+    status: string;
+    aheadBy: number;
+    behindBy: number;
+    totalCommits: number;
+    htmlUrl: string;
+    headSha: string;
+    baseSha: string;
+    commitsTruncated: boolean;
+    mergeBaseCommit: { sha: string; date: string | null } | null;
+    commits: AheadForkCommitItem[];
+    rateLimit: AheadForkRateLimitInfo;
+  }> {
+    const encodeRef = (ref: string): string => {
+      const colonIndex = ref.indexOf(':');
+      if (colonIndex >= 0) {
+        const refOwner = ref.slice(0, colonIndex);
+        const refBranch = ref.slice(colonIndex + 1);
+        const encodedBranch = refBranch
+          .split('/')
+          .map((segment) => encodeURIComponent(segment))
+          .join('/');
+        return `${encodeURIComponent(refOwner)}:${encodedBranch}`;
+      }
+      return ref
+        .split('/')
+        .map((segment) => encodeURIComponent(segment))
+        .join('/');
+    };
+
+    const encodedOwner = encodeURIComponent(owner);
+    const encodedRepo = encodeURIComponent(repo);
+    const { data, headers } = await this.makeRequestWithHeaders<{
+      status?: string;
+      ahead_by?: number;
+      behind_by?: number;
+      total_commits?: number;
+      html_url?: string;
+      head_commit?: {
+        sha?: string;
+      };
+      base_commit?: {
+        sha?: string;
+        commit?: { author?: { date?: string }; committer?: { date?: string } };
+      };
+      merge_base_commit?: {
+        sha?: string;
+        commit?: { author?: { date?: string }; committer?: { date?: string } };
+      };
+      commits?: Array<{
+        sha?: string;
+        html_url?: string;
+        commit?: {
+          message?: string;
+          author?: { name?: string; date?: string };
+          committer?: { name?: string; date?: string };
+        };
+      }>;
+    }>(
+      `/repos/${encodedOwner}/${encodedRepo}/compare/${encodeRef(baseRef)}...${encodeRef(headRef)}`,
+      { operationTag: 'ahead-fork-explorer' },
+      signal,
+    );
+
+    const rawCommits = Array.isArray(data.commits) ? data.commits : [];
+    const commits: AheadForkCommitItem[] = rawCommits
+      .filter((c): c is NonNullable<typeof c> => Boolean(c && typeof c.sha === 'string'))
+      .map((c) => {
+        const message = c.commit?.message ?? '';
+        const firstLine = message.split('\n')[0]?.trim() || '';
+        return {
+          sha: c.sha ?? '',
+          shortSha: (c.sha ?? '').slice(0, 7),
+          message,
+          firstLine,
+          authorName: c.commit?.author?.name ?? c.commit?.committer?.name ?? '',
+          date: c.commit?.author?.date ?? c.commit?.committer?.date ?? '',
+          htmlUrl: c.html_url ?? '',
+        };
+      });
+
+    const aheadBy = typeof data.ahead_by === 'number' ? data.ahead_by : 0;
+    const mergeBaseSha = data.merge_base_commit?.sha ?? data.base_commit?.sha ?? '';
+    const mergeBaseDate =
+      data.merge_base_commit?.commit?.committer?.date ??
+      data.merge_base_commit?.commit?.author?.date ??
+      data.base_commit?.commit?.committer?.date ??
+      data.base_commit?.commit?.author?.date ??
+      null;
+    const explicitHeadSha =
+      typeof data.head_commit?.sha === 'string' ? data.head_commit.sha.trim() : '';
+    const commitsTruncated = !explicitHeadSha && aheadBy > commits.length;
+    const headSha =
+      explicitHeadSha || (commits.length > 0 ? commits[commits.length - 1].sha : mergeBaseSha);
+    const baseSha = data.base_commit?.sha ?? mergeBaseSha;
+
+    return {
+      status: typeof data.status === 'string' ? data.status : 'unknown',
+      aheadBy,
+      behindBy: typeof data.behind_by === 'number' ? data.behind_by : 0,
+      totalCommits: typeof data.total_commits === 'number' ? data.total_commits : commits.length,
+      htmlUrl: typeof data.html_url === 'string' ? data.html_url : '',
+      headSha,
+      baseSha,
+      commitsTruncated,
+      mergeBaseCommit: mergeBaseSha ? { sha: mergeBaseSha, date: mergeBaseDate } : null,
+      commits,
+      rateLimit: {
+        remaining: headers.rateLimitRemaining ?? this.rateLimitRemaining,
+        limit: null,
+        resetAt: this.rateLimitReset !== null ? this.rateLimitReset * 1000 : null,
+      },
+    };
+  }
+
+  async getRepositoryTags(
+    owner: string,
+    repo: string,
+    perPage: number = 30,
+    signal?: AbortSignal,
+  ): Promise<Map<string, string>> {
+    const encodedOwner = encodeURIComponent(owner);
+    const encodedRepo = encodeURIComponent(repo);
+    const safePerPage = Math.max(1, Math.min(100, perPage));
+    const data = await this.makeRequest<Array<{ name?: string; commit?: { sha?: string } }>>(
+      `/repos/${encodedOwner}/${encodedRepo}/tags?per_page=${safePerPage}`,
+      { operationTag: 'ahead-fork-explorer' },
+      signal,
+    );
+    const map = new Map<string, string>();
+    if (Array.isArray(data)) {
+      for (const tag of data) {
+        const sha = tag?.commit?.sha?.trim();
+        const name = tag?.name?.trim();
+        if (sha && name && !map.has(sha)) {
+          map.set(sha, name);
+        }
+      }
+    }
+    return map;
   }
 }
