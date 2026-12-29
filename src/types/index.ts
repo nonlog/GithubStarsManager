@@ -416,7 +416,7 @@ export interface VectorSearchConfig {
   readmeMaxChars: number; // README 截取字符数，默认 6000
   // 索引批次参数（可选，有默认值）：批大小与并发数，用于适配上游限流
   batchSize?: number; // 每个 embedding 请求包含的仓库数，默认 32
-  embedConcurrency?: number; // 同时发送的 embedding 批次数，默认 1（串行）
+  embedConcurrency?: number; // 同时发送的 embedding 批次数，默认 3（1-8 可配）
   // 搜索参数（可选，有默认值）
   searchThreshold?: number; // 相似度阈值，默认 0.35
   searchTopK?: number; // 返回结果数，默认 30
@@ -978,6 +978,7 @@ export type SortOrder = 'Descending' | 'Ascending';
 export type DiscoveryChannelId =
   | 'trending'
   | 'hot-release'
+  | 'following-radar'
   | 'most-popular'
   | 'topic'
   | 'x-tweet'
@@ -988,7 +989,83 @@ export type DiscoveryChannelId =
   | `external:${string}`;
 
 export type DiscoveryChannelIcon =
-  'trending' | 'rocket' | 'star' | 'tag' | 'tweet' | 'telegram' | 'weekly' | 'search';
+  'trending' | 'rocket' | 'radar' | 'star' | 'tag' | 'tweet' | 'telegram' | 'weekly' | 'search';
+
+/** 关注雷达时间窗（天） */
+export type FollowingRadarWindowDays = 30 | 60 | 90;
+
+/** 关注雷达排序方式 */
+export type FollowingRadarSortBy = 'resonance' | 'recent';
+
+/** 关注雷达中 Star 了某仓库的关注者记录 */
+export interface FollowingRadarStargazer {
+  login: string;
+  avatar_url: string;
+  html_url?: string;
+  starred_at: string;
+}
+
+/** 仅 following-radar 频道：聚合的关注者星标共鸣信息 */
+export interface FollowingRadarMeta {
+  stargazers: FollowingRadarStargazer[];
+  resonanceCount: number;
+  latestStarredAt: string;
+}
+
+export type GitHubNotificationReason =
+  | 'assign'
+  | 'author'
+  | 'comment'
+  | 'ci_activity'
+  | 'invitation'
+  | 'manual'
+  | 'mention'
+  | 'review_requested'
+  | 'security_alert'
+  | 'security_advisory_credit'
+  | 'state_change'
+  | 'subscribed'
+  | 'team_mention'
+  | (string & {});
+
+export interface GitHubNotificationThread {
+  id: string;
+  unread: boolean;
+  reason: GitHubNotificationReason;
+  updated_at: string;
+  last_read_at: string | null;
+  url: string;
+  subscription_url?: string;
+  subject: {
+    title: string;
+    url: string | null;
+    latest_comment_url: string | null;
+    type: string;
+  };
+  repository: {
+    id: number;
+    name: string;
+    full_name: string;
+    html_url: string;
+    private?: boolean;
+    owner?: {
+      login: string;
+      avatar_url: string;
+    };
+  };
+}
+
+export interface GitHubFollowingUser {
+  id: number;
+  login: string;
+  avatar_url: string;
+  html_url: string;
+}
+
+export interface GitHubStarredWithTimestamp {
+  starred_at: string;
+  repo: Repository;
+}
 
 /** 阮一峰周刊频道：来源 issue 的引用信息（周刊收录 = labels 含 'weekly'） */
 export interface WeeklyIssueRef {
@@ -1102,6 +1179,8 @@ export interface DiscoveryRepo extends Repository {
   xTweet?: XTweetRef;
   /** 仅 telegram 频道：该仓库来源的频道消息 */
   telegram?: TelegramRef;
+  /** 仅 following-radar 频道：关注者星标共鸣信息 */
+  followingRadar?: FollowingRadarMeta;
 }
 
 export type TrendingTimeRange = 'daily' | 'weekly' | 'monthly';
