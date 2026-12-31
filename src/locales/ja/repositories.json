@@ -664,7 +664,10 @@
     "command-view-archive": "アーカイブを表示",
     "section-adoption-status": "採用ステータス分布",
     "explore-active-forks": "アクティブなForkを探索",
-    "find-similar-repos": "類似リポジトリを検索"
+    "find-similar-repos": "類似リポジトリを検索",
+    "view-on-github": "GitHub で表示",
+    "view-on-github-repo": "GitHub で {{repo}} を表示",
+    "no-description": "説明なし"
   },
   "starGraph": {
     "loading": "スター関係グラフを読み込み中…",
@@ -1009,5 +1012,9 @@
     "paused-detail-hint": "GitHub API のレート制限により比較が一時停止されました。",
     "retry-compare": "この比較を再試行",
     "cancel-batch-ai": "要約をキャンセル"
+  },
+  "sidebar": {
+    "adoption-status-heading": "採用ステータス",
+    "dedicated-workbench-heading": "専用ワークベンチ"
   }
 }

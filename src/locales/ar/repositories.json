@@ -664,7 +664,10 @@
     "command-view-archive": "عرض الأرشيف",
     "section-adoption-status": "توزيع حالات الاعتماد",
     "explore-active-forks": "استكشاف التفريعات النشطة",
-    "find-similar-repos": "البحث عن مستودعات مشابهة"
+    "find-similar-repos": "البحث عن مستودعات مشابهة",
+    "view-on-github": "عرض على GitHub",
+    "view-on-github-repo": "عرض {{repo}} على GitHub",
+    "no-description": "لا يوجد وصف"
   },
   "starGraph": {
     "loading": "جارٍ تحميل مخطط علاقات النجوم…",
@@ -1009,5 +1012,9 @@
     "paused-detail-hint": "توقفت المقارنة مؤقتًا بسبب حد معدل طلبات GitHub API.",
     "retry-compare": "إعادة محاولة هذه المقارنة",
     "cancel-batch-ai": "إلغاء التلخيص"
+  },
+  "sidebar": {
+    "adoption-status-heading": "حالة الاعتماد",
+    "dedicated-workbench-heading": "مساحة العمل المخصصة"
   }
 }

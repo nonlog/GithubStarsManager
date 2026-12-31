@@ -1,12 +1,30 @@
-import React from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Broom,
+  Check,
+  CheckSquare,
+  Download,
+  Filter,
   FolderSearch,
   Globe,
   HardDrive,
+  Languages,
+  Layers,
   LoaderCircle,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  Power,
+  PowerOff,
   RefreshCw,
+  RotateCcw,
   Search,
   Sparkles,
+  Square,
+  SquareStop,
+  Trash2,
+  Wand2,
   X,
 } from 'lucide-react';
 import { Button } from './ui/button';
@@ -14,9 +32,17 @@ import { Badge } from './ui/badge';
 import { Input } from './ui/input';
 import { WorkspacePageHeader } from './WorkspacePageHeader';
 import { SkillPreviewDrawer } from './SkillPreviewDrawer';
+import { SkillScenarioEditDialog } from './SkillScenarioEditDialog';
 import { useAiSkillsWorkbench } from '../features/skills/hooks/useAiSkillsWorkbench';
+import { useSkillScenarios } from '../features/skills/hooks/useSkillScenarios';
+import {
+  estimateScenarioTokens,
+  pickCardTags,
+  type SkillScenario,
+} from '../features/skills/application/skillScenarios';
+import { useTranslatedDescription } from '../hooks/useTranslatedDescription';
 import { useT } from '../i18n/useT';
-import type { SkillSyncStatus } from '../types/aiSkills';
+import type { SkillDescriptionMode, SkillSyncStatus, UnifiedSkillItem } from '../types/aiSkills';
 
 const STATUS_TABS: Array<'all' | SkillSyncStatus> = [
   'all',
@@ -27,9 +53,343 @@ const STATUS_TABS: Array<'all' | SkillSyncStatus> = [
   'remote_only',
 ];
 
+const DESC_MODE_STORAGE_KEY = 'gsm:ai-skills-desc-mode:v1';
+
+const AGENT_SHORT_LABELS: Record<string, string> = {
+  claude: 'Claude',
+  codex: 'Codex',
+  cursor: 'Cursor',
+  windsurf: 'Windsurf',
+  agents: 'Agents',
+  workspace: 'Workspace',
+};
+
+function loadStoredDescMode(): SkillDescriptionMode {
+  try {
+    const raw = localStorage.getItem(DESC_MODE_STORAGE_KEY);
+    if (raw === 'original' || raw === 'translated' || raw === 'ai') return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return 'ai';
+}
+
+function saveStoredDescMode(mode: SkillDescriptionMode): void {
+  try {
+    localStorage.setItem(DESC_MODE_STORAGE_KEY, mode);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+interface SkillCardProps {
+  skill: UnifiedSkillItem;
+  isDesktop: boolean;
+  isSelectedForPreview: boolean;
+  isBatchSelected: boolean;
+  isAnalyzing: boolean;
+  descMode: SkillDescriptionMode;
+  onSelectPreview: (skill: UnifiedSkillItem) => void;
+  onToggleBatchSelect: (skillId: string) => void;
+  onAnalyzeSingle: (skill: UnifiedSkillItem) => void;
+  statusBadgeVariant: (status: SkillSyncStatus) => 'success' | 'destructive' | 'secondary';
+  statusBadgeClassName: (status: SkillSyncStatus) => string;
+}
+
+const SkillCard: React.FC<SkillCardProps> = React.memo(
+  ({
+    skill,
+    isDesktop,
+    isSelectedForPreview,
+    isBatchSelected,
+    isAnalyzing,
+    descMode,
+    onSelectPreview,
+    onToggleBatchSelect,
+    onAnalyzeSingle,
+    statusBadgeVariant,
+    statusBadgeClassName,
+  }) => {
+    const t = useT('app');
+    const isDisabled = skill.local?.enabled === false;
+    const canBatchSelect = Boolean(isDesktop && skill.local && !skill.local.isReadOnly);
+    const cardTags = pickCardTags(skill.aiAnalysis?.tags, 3);
+
+    const originalDesc =
+      skill.originalDescription ||
+      skill.local?.description ||
+      skill.remote?.description ||
+      skill.description ||
+      skill.slug;
+
+    const translatedDesc = useTranslatedDescription(
+      descMode === 'translated' ? originalDesc : null,
+      { forceEnabled: true },
+    );
+
+    const displayedDescription = useMemo(() => {
+      if (descMode === 'original') return originalDesc;
+      if (descMode === 'translated') return translatedDesc || originalDesc;
+      return skill.aiAnalysis?.description || originalDesc;
+    }, [descMode, originalDesc, skill.aiAnalysis?.description, translatedDesc]);
+
+    const injectedAgents = useMemo(() => {
+      const instances = skill.localInstances ?? [];
+      const seen = new Set<string>();
+      const out: string[] = [];
+      for (const inst of instances) {
+        if (inst.enabled === false) continue;
+        if (seen.has(inst.rootId)) continue;
+        seen.add(inst.rootId);
+        out.push(AGENT_SHORT_LABELS[inst.rootId] || inst.rootId);
+      }
+      return out;
+    }, [skill.localInstances]);
+
+    const extraRemoteCount =
+      skill.remoteSources && skill.remoteSources.length > 1 ? skill.remoteSources.length - 1 : 0;
+
+    return (
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => onSelectPreview(skill)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onSelectPreview(skill);
+          }
+        }}
+        data-testid={`skill-card-${skill.id}`}
+        className={`ui-card group relative flex cursor-pointer flex-col justify-between gap-3 p-4 text-left transition-all duration-150 hover:border-accent-solid/60 hover:bg-fill-hover/35 hover:shadow-sm ${
+          isBatchSelected
+            ? 'border-accent-solid ring-2 ring-accent-solid/35 bg-accent-solid/5'
+            : isSelectedForPreview
+              ? 'border-accent-solid bg-accent-solid/5'
+              : ''
+        } ${isDisabled ? 'opacity-70' : ''}`}
+      >
+        <div className="space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              {canBatchSelect && (
+                <input
+                  type="checkbox"
+                  checked={isBatchSelected}
+                  onChange={() => onToggleBatchSelect(skill.id)}
+                  onClick={(e) => e.stopPropagation()}
+                  aria-label={t('aiSkills.select-skill-for-batch', { name: skill.name })}
+                  data-testid={`skill-batch-checkbox-${skill.id}`}
+                  className="size-3.5 shrink-0 cursor-pointer accent-accent-solid"
+                />
+              )}
+              <h3 className="truncate text-label-lg font-semibold text-foreground">{skill.name}</h3>
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              {isDisabled && (
+                <Badge variant="secondary" className="text-caption">
+                  {t('aiSkills.state-disabled')}
+                </Badge>
+              )}
+              <Badge
+                variant={statusBadgeVariant(skill.status)}
+                className={statusBadgeClassName(skill.status)}
+              >
+                {t(`aiSkills.status-${skill.status}`)}
+              </Badge>
+            </div>
+          </div>
+
+          <p className="line-clamp-2 text-label-sm text-secondary" data-testid="skill-card-desc">
+            {displayedDescription}
+          </p>
+
+          {(injectedAgents.length > 0 || cardTags.length > 0) && (
+            <div className="flex flex-wrap gap-1">
+              {injectedAgents.map((agentLabel) => (
+                <Badge
+                  key={`agent-${agentLabel}`}
+                  variant="outline"
+                  className="border-accent-solid/30 bg-accent-solid/5 text-[11px] text-accent-text"
+                >
+                  {agentLabel}
+                </Badge>
+              ))}
+              {cardTags.map((tag) => (
+                <Badge key={tag} variant="secondary" className="text-caption">
+                  {tag}
+                </Badge>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between gap-2 border-t border-subtle pt-2.5 text-caption text-tertiary">
+          <div className="flex min-w-0 items-center gap-1.5 truncate">
+            {skill.local && (
+              <span className="inline-flex items-center gap-1 truncate">
+                <HardDrive className="size-3 shrink-0" />
+                <span className="truncate">{skill.local.rootLabel}</span>
+              </span>
+            )}
+            {skill.remote && (
+              <span className="inline-flex items-center gap-1 truncate font-mono">
+                <Globe className="size-3 shrink-0" />
+                <span className="truncate">{skill.remote.repoFullName}</span>
+                {extraRemoteCount > 0 && (
+                  <Badge variant="secondary" className="ml-0.5 h-4 px-1 text-[10px] tabular-nums">
+                    +{extraRemoteCount}
+                  </Badge>
+                )}
+              </span>
+            )}
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-6 shrink-0 px-2 text-caption"
+            disabled={isAnalyzing}
+            onClick={(e) => {
+              e.stopPropagation();
+              onAnalyzeSingle(skill);
+            }}
+          >
+            {isAnalyzing ? (
+              <LoaderCircle className="size-3 animate-spin" />
+            ) : (
+              <Sparkles className="size-3 text-accent-text" />
+            )}
+            <span>{t('aiSkills.ai-analyze-short')}</span>
+          </Button>
+        </div>
+      </div>
+    );
+  },
+);
+SkillCard.displayName = 'SkillCard';
+
 export const AiSkillsWorkbench: React.FC = () => {
   const t = useT('app');
   const wb = useAiSkillsWorkbench();
+  const sc = useSkillScenarios({
+    unifiedSkills: wb.unifiedSkills,
+    isDesktop: wb.isDesktop,
+    activeAiConfig: wb.activeAiConfig,
+    language: wb.language,
+    onLocalChanged: wb.scanLocal,
+  });
+
+  const prevScenariosCleanupSeqRef = useRef(wb.scenariosCleanupSeq);
+  useEffect(() => {
+    if (wb.scenariosCleanupSeq !== prevScenariosCleanupSeqRef.current) {
+      prevScenariosCleanupSeqRef.current = wb.scenariosCleanupSeq;
+      sc.reloadScenarios();
+    }
+  }, [sc, wb.scenariosCleanupSeq]);
+
+  // Collapsible AI tag filter
+  const [showTagFilter, setShowTagFilter] = useState(false);
+
+  // Description display mode (persisted)
+  const [descMode, setDescMode] = useState<SkillDescriptionMode>(() => loadStoredDescMode());
+  const handleDescModeChange = (mode: SkillDescriptionMode) => {
+    setDescMode(mode);
+    saveStoredDescMode(mode);
+  };
+
+  // Scenario creation & edit dialog
+  const [creatingScenario, setCreatingScenario] = useState(false);
+  const [newScenarioName, setNewScenarioName] = useState('');
+  const [editingScenario, setEditingScenario] = useState<SkillScenario | null>(null);
+
+  // Local batch selection
+  const [selectedBatchIds, setSelectedBatchIds] = useState<Set<string>>(new Set());
+
+  // Combine status + tag filter with S3 scenario + intent search filter
+  const statusAndTagFilteredSkills = useMemo(
+    () =>
+      wb.unifiedSkills.filter((item) => {
+        if (wb.statusFilter !== 'all' && item.status !== wb.statusFilter) return false;
+        if (wb.tagFilter) {
+          const tags = item.aiAnalysis?.tags ?? [];
+          if (!tags.some((tag) => tag.toLowerCase() === wb.tagFilter!.toLowerCase())) {
+            return false;
+          }
+        }
+        return true;
+      }),
+    [wb.unifiedSkills, wb.statusFilter, wb.tagFilter],
+  );
+  const scenarioScopedSkills = useMemo(
+    () => sc.applyScenarioAndIntentFilter(statusAndTagFilteredSkills, ''),
+    [sc, statusAndTagFilteredSkills],
+  );
+  const displayedSkills = useMemo(
+    () => sc.applyScenarioAndIntentFilter(scenarioScopedSkills, wb.searchQuery),
+    [sc, scenarioScopedSkills, wb.searchQuery],
+  );
+  const aiRerankActive = sc.aiRerankActive && sc.aiRerankQuery === wb.searchQuery.trim();
+
+  const selectableDisplayedSkills = useMemo(
+    () =>
+      wb.isDesktop ? displayedSkills.filter((s) => Boolean(s.local && !s.local.isReadOnly)) : [],
+    [displayedSkills, wb.isDesktop],
+  );
+
+  const selectedBatchSkills = useMemo(
+    () =>
+      wb.unifiedSkills.filter(
+        (s) => selectedBatchIds.has(s.id) && Boolean(s.local && !s.local.isReadOnly),
+      ),
+    [selectedBatchIds, wb.unifiedSkills],
+  );
+
+  const allDisplayedSelected =
+    selectableDisplayedSkills.length > 0 &&
+    selectableDisplayedSkills.every((s) => selectedBatchIds.has(s.id));
+
+  const toggleBatchSelect = (skillId: string) => {
+    setSelectedBatchIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(skillId)) {
+        next.delete(skillId);
+      } else {
+        next.add(skillId);
+      }
+      return next;
+    });
+  };
+
+  const toggleSelectAllDisplayed = () => {
+    if (allDisplayedSelected) {
+      setSelectedBatchIds((prev) => {
+        const next = new Set(prev);
+        for (const s of selectableDisplayedSkills) next.delete(s.id);
+        return next;
+      });
+    } else {
+      setSelectedBatchIds((prev) => {
+        const next = new Set(prev);
+        for (const s of selectableDisplayedSkills) next.add(s.id);
+        return next;
+      });
+    }
+  };
+
+  const clearBatchSelection = () => setSelectedBatchIds(new Set());
+
+  const handleBatchDelete = async () => {
+    const ok = await wb.batchDeleteLocalSkills(selectedBatchSkills);
+    if (ok) {
+      clearBatchSelection();
+    }
+  };
+
+  const handleCleanInvalidCache = () => {
+    wb.cleanupInvalidCache();
+    sc.reloadScenarios();
+  };
 
   const statusBadgeVariant = (status: SkillSyncStatus) => {
     switch (status) {
@@ -47,6 +407,22 @@ export const AiSkillsWorkbench: React.FC = () => {
       ? 'shrink-0 bg-warning-tint text-caption text-warning'
       : 'shrink-0 text-caption';
 
+  const handleCreateScenarioSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newScenarioName.trim()) return;
+    sc.createCustomScenario(
+      newScenarioName,
+      displayedSkills.slice(0, 6).map((s) => s.id),
+    );
+    setNewScenarioName('');
+    setCreatingScenario(false);
+  };
+
+  const probePercent =
+    wb.probeProgress && wb.probeProgress.total > 0
+      ? Math.min(100, Math.round((wb.probeProgress.completed / wb.probeProgress.total) * 100))
+      : 0;
+
   return (
     <div className="min-w-0 flex-1 space-y-4 px-4 py-4 sm:px-5" data-testid="ai-skills-workbench">
       <WorkspacePageHeader
@@ -63,7 +439,7 @@ export const AiSkillsWorkbench: React.FC = () => {
                   variant="outline"
                   size="sm"
                   disabled={wb.scanningLocal}
-                  onClick={() => void wb.scanLocal()}
+                  onClick={() => void wb.scanLocal({ showToast: true })}
                 >
                   <RefreshCw className={`size-3.5 ${wb.scanningLocal ? 'animate-spin' : ''}`} />
                   <span>{t('aiSkills.scan-local')}</span>
@@ -84,7 +460,8 @@ export const AiSkillsWorkbench: React.FC = () => {
               variant="outline"
               size="sm"
               disabled={wb.batchAnalyzing}
-              onClick={() => void wb.analyzeBatchSkills()}
+              onClick={() => void wb.analyzeBatchSkills({ skills: displayedSkills })}
+              data-testid="ai-skills-batch-analyze-btn"
             >
               {wb.batchAnalyzing ? (
                 <LoaderCircle className="size-3.5 animate-spin" />
@@ -92,6 +469,43 @@ export const AiSkillsWorkbench: React.FC = () => {
                 <Sparkles className="size-3.5 text-accent-text" />
               )}
               <span>{t('aiSkills.batch-ai-analyze')}</span>
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={wb.batchAnalyzing}
+              onClick={() =>
+                void wb.analyzeBatchSkills({ forceRerun: true, skills: displayedSkills })
+              }
+              title={t('aiSkills.rerun-analyze-hint')}
+            >
+              <RotateCcw className="size-3.5" />
+              <span>{t('aiSkills.rerun-analyze')}</span>
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={wb.probingRemote}
+              onClick={handleCleanInvalidCache}
+              title={t('aiSkills.clean-cache-hint')}
+              data-testid="ai-skills-clean-cache-btn"
+            >
+              <Broom className="size-3.5" />
+              <span>{t('aiSkills.clean-cache')}</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={wb.probingRemote}
+              onClick={() => void wb.probeRemote({ forceFull: true })}
+              title={t('aiSkills.force-full-probe-hint')}
+              data-testid="ai-skills-force-probe-btn"
+            >
+              <RefreshCw className="size-3.5" />
+              <span>{t('aiSkills.force-full-probe')}</span>
             </Button>
             <Button
               type="button"
@@ -112,23 +526,312 @@ export const AiSkillsWorkbench: React.FC = () => {
         }
       />
 
-      {wb.probeProgress && (
-        <div className="flex items-center gap-2 rounded-md border border-subtle bg-paper px-3 py-2 text-caption text-secondary">
-          <LoaderCircle className="size-3.5 animate-spin text-accent-text" />
-          <span>
-            {t('aiSkills.probing-progress', {
-              completed: wb.probeProgress.completed,
-              total: wb.probeProgress.total,
-              repo: wb.probeProgress.repoFullName,
+      {/* S3: Scenario Profiles & Context Budget Bar */}
+      <div
+        className="space-y-2.5 rounded-md border border-subtle bg-paper p-3"
+        data-testid="ai-skills-scenarios-bar"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-label-sm font-medium text-foreground">
+              <Layers className="size-3.5 text-accent-text" />
+              <span>{t('aiSkills.scenarios-title')}</span>
+            </span>
+            {sc.contextBudget.totalCount > 0 && (
+              <span
+                className="rounded-full bg-sunken px-2.5 py-0.5 text-caption text-secondary tabular-nums"
+                data-testid="context-budget-summary"
+              >
+                {t('aiSkills.context-budget-summary', {
+                  active: sc.contextBudget.activeCount,
+                  total: sc.contextBudget.totalCount,
+                  savedPercent: sc.contextBudget.savedPercent,
+                })}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={sc.classifyingScenarios || wb.unifiedSkills.length === 0}
+              onClick={() => void sc.autoClassifyScenarios()}
+              data-testid="ai-skills-auto-classify-btn"
+            >
+              {sc.classifyingScenarios ? (
+                <LoaderCircle className="size-3.5 animate-spin" />
+              ) : (
+                <Wand2 className="size-3.5 text-accent-text" />
+              )}
+              <span>{t('aiSkills.auto-classify-scenarios')}</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => setCreatingScenario((v) => !v)}
+              data-testid="ai-skills-new-scenario-btn"
+            >
+              <Plus className="size-3.5" />
+              <span>{t('aiSkills.new-scenario')}</span>
+            </Button>
+          </div>
+        </div>
+
+        {creatingScenario && (
+          <form onSubmit={handleCreateScenarioSubmit} className="flex items-center gap-2">
+            <Input
+              type="text"
+              value={newScenarioName}
+              onChange={(e) => setNewScenarioName(e.target.value)}
+              placeholder={t('aiSkills.scenario-name-placeholder')}
+              aria-label={t('aiSkills.scenario-name-placeholder')}
+              className="h-8 max-w-xs text-caption"
+            />
+            <Button type="submit" size="sm" variant="primary" className="h-8">
+              <Check className="size-3.5" />
+              <span>{t('aiSkills.create-scenario')}</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-8"
+              onClick={() => setCreatingScenario(false)}
+            >
+              <X className="size-3.5" />
+            </Button>
+          </form>
+        )}
+
+        {sc.scenarios.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant={sc.activeScenarioId === null ? 'secondary' : 'ghost'}
+              className="h-7 px-2.5 text-caption"
+              onClick={() => sc.setActiveScenarioId(null)}
+            >
+              {t('aiSkills.all-scenarios')}
+            </Button>
+            {sc.scenarios.map((scenario) => {
+              const isSelected = sc.activeScenarioId === scenario.id;
+              const isToggling = sc.togglingScenarioId === scenario.id;
+              const tokens = estimateScenarioTokens(scenario, sc.skillById);
+              return (
+                <div
+                  key={scenario.id}
+                  className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-caption transition-colors ${
+                    isSelected
+                      ? 'border-accent-solid bg-accent-solid/10 text-foreground'
+                      : 'border-subtle bg-sunken/40 text-secondary'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => sc.setActiveScenarioId(isSelected ? null : scenario.id)}
+                    className="inline-flex items-center gap-1 font-medium text-foreground hover:text-accent-text"
+                  >
+                    <span>{scenario.name}</span>
+                    <span className="text-tertiary tabular-nums">({scenario.skillIds.length})</span>
+                    <span className="text-[11px] text-tertiary tabular-nums">
+                      ~{Math.round(tokens / 100) / 10}k
+                    </span>
+                  </button>
+
+                  {/* Independent [ON/OFF] Toggle Switch */}
+                  <button
+                    type="button"
+                    disabled={sc.togglingScenarioId !== null}
+                    onClick={() => void sc.toggleScenarioEnabled(scenario, !scenario.enabled)}
+                    className={`rounded px-1.5 py-0.5 text-[11px] font-semibold transition-colors ${
+                      scenario.enabled ? 'bg-success-tint text-success' : 'bg-sunken text-tertiary'
+                    }`}
+                    aria-pressed={scenario.enabled}
+                    aria-label={`${scenario.name} ${scenario.enabled ? t('aiSkills.toggle-on') : t('aiSkills.toggle-off')}`}
+                    data-testid={`scenario-toggle-${scenario.id}`}
+                  >
+                    {isToggling
+                      ? '…'
+                      : scenario.enabled
+                        ? t('aiSkills.toggle-on')
+                        : t('aiSkills.toggle-off')}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setEditingScenario(scenario)}
+                    className="text-tertiary hover:text-foreground"
+                    aria-label={t('aiSkills.edit-scenario')}
+                    data-testid={`scenario-edit-btn-${scenario.id}`}
+                  >
+                    <Pencil className="size-3" />
+                  </button>
+                </div>
+              );
             })}
-          </span>
+          </div>
+        ) : (
+          <p className="text-caption text-tertiary">{t('aiSkills.scenarios-empty-hint')}</p>
+        )}
+      </div>
+
+      {/* Probe Progress & Task Controls (aria-live="polite", no role="status") */}
+      {wb.probeProgress && (
+        <div
+          aria-live="polite"
+          className="space-y-2 rounded-md border border-subtle bg-paper px-3 py-2.5 text-caption text-secondary"
+          data-testid="probe-progress-banner"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              {wb.probeStatus === 'running' ? (
+                <LoaderCircle className="size-3.5 shrink-0 animate-spin text-accent-text" />
+              ) : (
+                <Pause className="size-3.5 shrink-0 text-warning" />
+              )}
+              <span className="truncate">
+                {wb.probeStatus === 'paused'
+                  ? t('aiSkills.probe-paused-summary', {
+                      completed: wb.probeProgress.completed,
+                      total: wb.probeProgress.total,
+                      discovered: wb.probeProgress.discovered,
+                    })
+                  : t('aiSkills.probing-progress-detailed', {
+                      completed: wb.probeProgress.completed,
+                      total: wb.probeProgress.total,
+                      skipped: wb.probeProgress.skipped,
+                      discovered: wb.probeProgress.discovered,
+                      repo: wb.probeProgress.repoFullName,
+                    })}
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {wb.probeStatus === 'running' ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 text-caption"
+                  onClick={wb.pauseProbe}
+                  data-testid="probe-pause-btn"
+                >
+                  <Pause className="size-3" />
+                  <span>{t('aiSkills.probe-pause')}</span>
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="primary"
+                  className="h-6 px-2 text-caption"
+                  disabled={wb.probingRemote}
+                  onClick={() => void wb.resumeProbe()}
+                  data-testid="probe-resume-btn"
+                >
+                  <Play className="size-3" />
+                  <span>{t('aiSkills.probe-resume')}</span>
+                </Button>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-6 px-2 text-caption text-destructive hover:text-destructive"
+                onClick={wb.stopProbe}
+                data-testid="probe-stop-btn"
+              >
+                <SquareStop className="size-3" />
+                <span>{t('aiSkills.probe-stop')}</span>
+              </Button>
+            </div>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-sunken">
+            <div
+              className={`h-full rounded-full transition-all duration-200 ${
+                wb.probeStatus === 'paused' ? 'bg-warning' : 'bg-accent-solid'
+              }`}
+              style={{ width: `${probePercent}%` }}
+            />
+          </div>
         </div>
       )}
 
-      {/* Search & Status Filters */}
+      {wb.batchProgress && (
+        <div
+          aria-live="polite"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-subtle bg-paper px-3 py-2 text-caption text-secondary"
+          data-testid="batch-analysis-status"
+        >
+          <div className="flex items-center gap-2">
+            {wb.batchAnalyzing && (
+              <LoaderCircle className="size-3.5 animate-spin text-accent-text" />
+            )}
+            <span>
+              {wb.batchAnalyzing
+                ? t('aiSkills.batch-progress', {
+                    completed: wb.batchProgress.completed,
+                    total: wb.batchProgress.total,
+                  })
+                : wb.batchProgress.interrupted
+                  ? t('aiSkills.batch-cancelled', {
+                      completed: wb.batchProgress.completed,
+                      total: wb.batchProgress.total,
+                    })
+                  : t('aiSkills.batch-partial-failed', {
+                      completed: wb.batchProgress.completed,
+                      total: wb.batchProgress.total,
+                      failed: wb.batchProgress.failedIds.length,
+                    })}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {wb.batchAnalyzing ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-6 px-2 text-caption"
+                onClick={wb.cancelBatchAnalyze}
+              >
+                {t('aiSkills.cancel-batch')}
+              </Button>
+            ) : (
+              <>
+                {wb.batchProgress.failedIds.length > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 text-caption"
+                    onClick={() => void wb.retryFailedBatchSkills()}
+                  >
+                    <RotateCcw className="size-3" />
+                    <span>{t('aiSkills.retry-failed')}</span>
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 px-1.5 text-caption"
+                  onClick={wb.dismissBatchProgress}
+                  aria-label={t('syncModeChoiceModal.close')}
+                >
+                  <X className="size-3" />
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Search, Intent Rerank, Description Mode, Status Filters & Collapsible Tag Filter Toggle */}
       <div className="flex flex-col gap-3 rounded-md border border-subtle bg-paper p-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[240px] flex-1">
+          <div className="relative min-w-[220px] flex-1">
             <Search
               className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-tertiary"
               aria-hidden="true"
@@ -136,9 +839,12 @@ export const AiSkillsWorkbench: React.FC = () => {
             <Input
               type="text"
               value={wb.searchQuery}
-              onChange={(e) => wb.setSearchQuery(e.target.value)}
-              placeholder={t('aiSkills.search-placeholder')}
-              aria-label={t('aiSkills.search-placeholder')}
+              onChange={(e) => {
+                wb.setSearchQuery(e.target.value);
+                if (!e.target.value.trim()) sc.clearAiRerank();
+              }}
+              placeholder={t('aiSkills.intent-search-placeholder')}
+              aria-label={t('aiSkills.intent-search-placeholder')}
               className="w-full pl-8 pr-8"
             />
             {wb.searchQuery && (
@@ -147,13 +853,87 @@ export const AiSkillsWorkbench: React.FC = () => {
                 variant="ghost"
                 size="icon-sm"
                 className="absolute right-1 top-1/2 -translate-y-1/2"
-                onClick={() => wb.setSearchQuery('')}
+                onClick={() => {
+                  wb.setSearchQuery('');
+                  sc.clearAiRerank();
+                }}
                 aria-label={t('aiSkills.clear-search')}
               >
                 <X className="size-3.5" />
               </Button>
             )}
           </div>
+
+          {wb.searchQuery.trim() && (
+            <Button
+              type="button"
+              size="sm"
+              variant={aiRerankActive ? 'primary' : 'outline'}
+              disabled={sc.rerankingIntent}
+              onClick={() => void sc.runAiIntentRerank(wb.searchQuery, scenarioScopedSkills)}
+              className="h-7 gap-1 px-2.5 text-caption"
+              data-testid="ai-intent-rerank-btn"
+            >
+              {sc.rerankingIntent ? (
+                <LoaderCircle className="size-3 animate-spin" />
+              ) : (
+                <Sparkles className="size-3" />
+              )}
+              <span>{t('aiSkills.ai-semantic-rerank')}</span>
+            </Button>
+          )}
+
+          {/* Description Display Mode Segmented Toggle */}
+          <div
+            className="inline-flex items-center rounded-md border border-subtle bg-sunken/40 p-0.5"
+            role="group"
+            aria-label={t('aiSkills.desc-mode-label')}
+            data-testid="ai-skills-desc-mode-toggle"
+          >
+            <Languages className="mx-1.5 size-3 text-tertiary" aria-hidden="true" />
+            {(['original', 'translated', 'ai'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={descMode === mode}
+                onClick={() => handleDescModeChange(mode)}
+                data-testid={`desc-mode-${mode}`}
+                className={`rounded px-2 py-0.5 text-caption transition-colors ${
+                  descMode === mode
+                    ? 'bg-paper font-medium text-foreground shadow-xs'
+                    : 'text-tertiary hover:text-foreground'
+                }`}
+              >
+                {t(`aiSkills.desc-mode-${mode}`)}
+              </button>
+            ))}
+          </div>
+
+          {/* Select All Filtered (Desktop Local Skills) */}
+          {wb.isDesktop && selectableDisplayedSkills.length > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant={allDisplayedSelected ? 'secondary' : 'outline'}
+              onClick={toggleSelectAllDisplayed}
+              className="h-7 gap-1 px-2.5 text-caption"
+              data-testid="ai-skills-select-all-btn"
+            >
+              {allDisplayedSelected ? (
+                <CheckSquare className="size-3" />
+              ) : (
+                <Square className="size-3" />
+              )}
+              <span>
+                {allDisplayedSelected
+                  ? t('aiSkills.clear-selection')
+                  : t('aiSkills.select-all-filtered')}
+              </span>
+            </Button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1">
             {STATUS_TABS.map((status) => (
               <Button
@@ -161,6 +941,7 @@ export const AiSkillsWorkbench: React.FC = () => {
                 type="button"
                 size="sm"
                 variant={wb.statusFilter === status ? 'primary' : 'ghost'}
+                aria-pressed={wb.statusFilter === status}
                 onClick={() => wb.setStatusFilter(status)}
                 className="h-7 gap-1 px-2.5 text-caption"
               >
@@ -169,14 +950,35 @@ export const AiSkillsWorkbench: React.FC = () => {
               </Button>
             ))}
           </div>
+
+          {/* S3: Lightweight Tag Filter Toggle Button (collapsed by default) */}
+          {sc.normalizedTags.length > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant={showTagFilter || wb.tagFilter ? 'secondary' : 'outline'}
+              onClick={() => setShowTagFilter((v) => !v)}
+              className="h-7 gap-1.5 px-2.5 text-caption"
+              aria-expanded={showTagFilter}
+              data-testid="ai-skills-tag-filter-toggle"
+            >
+              <Filter className="size-3" />
+              <span>{t('aiSkills.ai-tags-filter')}</span>
+              {wb.tagFilter && (
+                <Badge variant="default" className="h-4 min-w-4 px-1 text-[10px]">
+                  1
+                </Badge>
+              )}
+            </Button>
+          )}
         </div>
 
-        {/* AI Tag Filter Pills */}
-        {wb.availableTags.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 border-t border-subtle pt-2.5">
-            <span className="text-caption font-medium text-tertiary">
-              {t('aiSkills.ai-tags-filter')}:
-            </span>
+        {/* S3: Collapsible Normalized AI Tag Filter Pills */}
+        {showTagFilter && sc.normalizedTags.length > 0 && (
+          <div
+            className="flex flex-wrap items-center gap-1.5 border-t border-subtle pt-2.5"
+            data-testid="ai-skills-tag-filter-panel"
+          >
             <Button
               type="button"
               size="sm"
@@ -186,12 +988,13 @@ export const AiSkillsWorkbench: React.FC = () => {
             >
               {t('aiSkills.status-all')}
             </Button>
-            {wb.availableTags.map(({ tag, count }) => (
+            {sc.normalizedTags.map(({ tag, count }) => (
               <Button
                 key={tag}
                 type="button"
                 size="sm"
                 variant={wb.tagFilter === tag ? 'primary' : 'outline'}
+                aria-pressed={wb.tagFilter === tag}
                 className="h-6 gap-1 px-2 text-caption"
                 onClick={() => wb.setTagFilter(wb.tagFilter === tag ? null : tag)}
               >
@@ -203,8 +1006,81 @@ export const AiSkillsWorkbench: React.FC = () => {
         )}
       </div>
 
+      {/* Batch Action Bar for Selected Local Skills */}
+      {wb.isDesktop && selectedBatchSkills.length > 0 && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-accent-solid/40 bg-accent-solid/10 px-3 py-2 text-caption"
+          data-testid="ai-skills-batch-bar"
+        >
+          <div className="flex items-center gap-2 font-medium text-foreground">
+            <span>{t('aiSkills.batch-selected-count', { count: selectedBatchSkills.length })}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={wb.batchOperating || !selectedBatchSkills.some((s) => Boolean(s.remote))}
+              onClick={() => void wb.batchUpdateLocalSkills(selectedBatchSkills)}
+              data-testid="batch-update-btn"
+            >
+              {wb.batchOperating ? (
+                <LoaderCircle className="size-3.5 animate-spin" />
+              ) : (
+                <Download className="size-3.5" />
+              )}
+              <span>{t('aiSkills.batch-update')}</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={wb.batchOperating}
+              onClick={() => void wb.batchSetLocalSkillsEnabled(selectedBatchSkills, true)}
+              data-testid="batch-enable-btn"
+            >
+              <Power className="size-3.5 text-success" />
+              <span>{t('aiSkills.batch-enable')}</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={wb.batchOperating}
+              onClick={() => void wb.batchSetLocalSkillsEnabled(selectedBatchSkills, false)}
+              data-testid="batch-disable-btn"
+            >
+              <PowerOff className="size-3.5 text-warning" />
+              <span>{t('aiSkills.batch-disable')}</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="border-destructive/40 text-destructive hover:bg-destructive-tint/40"
+              disabled={wb.batchOperating}
+              onClick={() => void handleBatchDelete()}
+              data-testid="batch-delete-btn"
+            >
+              <Trash2 className="size-3.5" />
+              <span>{t('aiSkills.batch-delete')}</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={clearBatchSelection}
+              data-testid="batch-clear-btn"
+            >
+              <X className="size-3.5" />
+              <span>{t('aiSkills.clear-selection')}</span>
+            </Button>
+          </div>
+        </div>
+      )}
+
       {/* Skills Grid */}
-      {wb.filteredSkills.length === 0 ? (
+      {displayedSkills.length === 0 ? (
         <div className="ui-empty-state app-empty-state border border-subtle bg-paper py-12">
           <Sparkles className="size-9 stroke-[1.5] text-tertiary" aria-hidden="true" />
           <div className="app-empty-copy">
@@ -213,7 +1089,11 @@ export const AiSkillsWorkbench: React.FC = () => {
           </div>
           <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
             {wb.isDesktop && (
-              <Button type="button" variant="outline" onClick={() => void wb.scanLocal()}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void wb.scanLocal({ showToast: true })}
+              >
                 <HardDrive className="size-3.5" />
                 <span>{t('aiSkills.scan-local')}</span>
               </Button>
@@ -226,87 +1106,32 @@ export const AiSkillsWorkbench: React.FC = () => {
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {wb.filteredSkills.map((skill) => {
-            const isAnalyzing = wb.analyzingSkillIds.has(skill.id);
-            return (
-              <div
-                key={skill.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => wb.selectSkill(skill)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    wb.selectSkill(skill);
-                  }
-                }}
-                className="ui-card flex cursor-pointer flex-col justify-between gap-3 p-4 text-left transition-colors hover:border-accent-solid/50 hover:bg-fill-hover/30"
-              >
-                <div className="space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <h3 className="truncate text-label-lg font-semibold text-foreground">
-                      {skill.name}
-                    </h3>
-                    <Badge
-                      variant={statusBadgeVariant(skill.status)}
-                      className={statusBadgeClassName(skill.status)}
-                    >
-                      {t(`aiSkills.status-${skill.status}`)}
-                    </Badge>
-                  </div>
-                  <p className="line-clamp-2 text-label-sm text-secondary">
-                    {skill.description || skill.slug}
-                  </p>
-                  {skill.aiAnalysis?.tags && skill.aiAnalysis.tags.length > 0 && (
-                    <div className="flex flex-wrap gap-1">
-                      {skill.aiAnalysis.tags.map((tag) => (
-                        <Badge key={tag} variant="secondary" className="text-caption">
-                          {tag}
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex items-center justify-between gap-2 border-t border-subtle pt-2.5 text-caption text-tertiary">
-                  <div className="flex min-w-0 items-center gap-1.5 truncate">
-                    {skill.local && (
-                      <span className="inline-flex items-center gap-1 truncate">
-                        <HardDrive className="size-3 shrink-0" />
-                        <span className="truncate">{skill.local.rootLabel}</span>
-                      </span>
-                    )}
-                    {skill.remote && (
-                      <span className="inline-flex items-center gap-1 truncate font-mono">
-                        <Globe className="size-3 shrink-0" />
-                        <span className="truncate">{skill.remote.repoFullName}</span>
-                      </span>
-                    )}
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-6 shrink-0 px-2 text-caption"
-                    disabled={isAnalyzing}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void wb.analyzeSingleSkill(skill);
-                    }}
-                  >
-                    {isAnalyzing ? (
-                      <LoaderCircle className="size-3 animate-spin" />
-                    ) : (
-                      <Sparkles className="size-3 text-accent-text" />
-                    )}
-                    <span>{t('aiSkills.ai-analyze-short')}</span>
-                  </Button>
-                </div>
-              </div>
-            );
-          })}
+          {displayedSkills.map((skill) => (
+            <SkillCard
+              key={skill.id}
+              skill={skill}
+              isDesktop={wb.isDesktop}
+              isSelectedForPreview={wb.selectedSkill?.id === skill.id}
+              isBatchSelected={selectedBatchIds.has(skill.id)}
+              isAnalyzing={wb.analyzingSkillIds.has(skill.id)}
+              descMode={descMode}
+              onSelectPreview={wb.selectSkill}
+              onToggleBatchSelect={toggleBatchSelect}
+              onAnalyzeSingle={(s) => void wb.analyzeSingleSkill(s)}
+              statusBadgeVariant={statusBadgeVariant}
+              statusBadgeClassName={statusBadgeClassName}
+            />
+          ))}
         </div>
       )}
+
+      <SkillScenarioEditDialog
+        scenario={editingScenario}
+        allSkills={wb.unifiedSkills}
+        onClose={() => setEditingScenario(null)}
+        onSave={(scenarioId, patch) => sc.updateScenario(scenarioId, patch)}
+        onDelete={(scenarioId) => sc.deleteScenario(scenarioId)}
+      />
 
       <SkillPreviewDrawer
         skill={wb.selectedSkill}
@@ -323,11 +1148,17 @@ export const AiSkillsWorkbench: React.FC = () => {
         isStarring={
           wb.selectedSkill?.sourceRepo ? wb.starringRepo === wb.selectedSkill.sourceRepo : false
         }
+        togglingAgentKey={wb.togglingAgentKey}
         onAnalyze={(skill, content) => void wb.analyzeSingleSkill(skill, content)}
         onInstallOrSync={(skill, rootId) => void wb.installOrSyncSkill(skill, rootId)}
         onRollback={(skill, backupId) => void wb.rollbackSkill(skill, backupId)}
         onOpenDir={(dirPath) => void wb.openSkillDir(dirPath)}
         onQuickStar={(repo) => void wb.quickStarSourceRepo(repo)}
+        onLoadRemoteFile={wb.loadRemotePreviewFile}
+        onToggleAgentInjection={(skill, agentId, enabled) =>
+          void wb.setAgentInjection(skill, agentId, enabled)
+        }
+        onSkillMutated={() => void wb.scanLocal()}
       />
     </div>
   );

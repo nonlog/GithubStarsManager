@@ -664,7 +664,10 @@
     "command-view-archive": "檢視封存",
     "section-adoption-status": "採用狀態分佈",
     "explore-active-forks": "探索活躍 Fork",
-    "find-similar-repos": "尋找相似儲存庫"
+    "find-similar-repos": "尋找相似儲存庫",
+    "view-on-github": "在 GitHub 上檢視",
+    "view-on-github-repo": "在 GitHub 上檢視 {{repo}}",
+    "no-description": "暫無描述"
   },
   "starGraph": {
     "loading": "正在載入星標關係圖譜…",
@@ -1009,5 +1012,9 @@
     "paused-detail-hint": "因達到 GitHub API 速率限制，此項比對已暫停。",
     "retry-compare": "重試此項比對",
     "cancel-batch-ai": "中止摘要"
+  },
+  "sidebar": {
+    "adoption-status-heading": "採納狀態",
+    "dedicated-workbench-heading": "專屬工作台"
   }
 }

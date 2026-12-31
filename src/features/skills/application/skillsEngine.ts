@@ -6,9 +6,87 @@ import type {
   SkillDiffLine,
   SkillFileEntry,
   SkillFilterCriteria,
-  SkillSyncStatus,
   UnifiedSkillItem,
 } from '../../../types/aiSkills';
+import { deduplicateAndReconcileSkills } from './skillsDedup';
+
+export const MAX_REMOTE_SKILL_FILES = 200;
+export const MAX_DIFF_CHARS = 100_000;
+export const MAX_DIFF_LINES = 2_000;
+
+const SEMVER_DIR_RE = /^v?\d+\.\d+(?:\.\d+)?(?:-[0-9a-z.-]+)?$/i;
+const JUNK_DIR_SEGMENTS = new Set([
+  'fixtures',
+  '__fixtures__',
+  'testdata',
+  'test-data',
+  '__tests__',
+  '__mocks__',
+  'node_modules',
+  'dist',
+  'build',
+  'vendor',
+  '.git',
+  'coverage',
+]);
+const ALLOWED_HIDDEN_PREFIXES = [
+  '.claude/skills/',
+  '.codex/skills/',
+  '.agents/skills/',
+  '.cursor/rules/',
+  '.codeium/windsurf/skills/',
+];
+const PLACEHOLDER_NAMES = new Set([
+  'your-skill-name',
+  'skill-name',
+  'my-skill',
+  'example-skill',
+  'sample-skill',
+  'template',
+  'untitled',
+  'todo',
+  'tbd',
+]);
+const PLACEHOLDER_DESCRIPTIONS = new Set([
+  'todo',
+  'tbd',
+  'description',
+  'your description here',
+  'description here',
+  'add description',
+  '...',
+  'n/a',
+]);
+
+export function isJunkSkillPath(filePath: string): boolean {
+  const normalized = String(filePath || '')
+    .replace(/^\/+/, '')
+    .replace(/\\/g, '/');
+  if (!normalized || normalized.includes('..')) return true;
+
+  const lower = normalized.toLowerCase();
+  const segments = lower.split('/').filter(Boolean);
+  if (segments.length === 0) return true;
+
+  for (let i = 0; i < segments.length; i += 1) {
+    const seg = segments[i];
+    if (JUNK_DIR_SEGMENTS.has(seg)) return true;
+    // Version directory segment (e.g. 1.0.0, v1.2.3, 2.0.0-beta.1)
+    if (SEMVER_DIR_RE.test(seg)) return true;
+    // Non-whitelisted hidden directory or hidden file
+    if (seg.startsWith('.')) {
+      if (lower === '.cursorrules' && i === 0 && segments.length === 1) {
+        continue;
+      }
+      if (i === 0 && ALLOWED_HIDDEN_PREFIXES.some((prefix) => lower.startsWith(prefix))) {
+        continue;
+      }
+      return true;
+    }
+  }
+
+  return false;
+}
 
 export interface RepoTreeLikeEntry {
   path: string;
@@ -22,6 +100,7 @@ export function isRemoteSkillAssetPath(filePath: string): boolean {
     .replace(/^\/+/, '')
     .replace(/\\/g, '/');
   if (!normalized || normalized.includes('..')) return false;
+  if (isJunkSkillPath(normalized)) return false;
   const lower = normalized.toLowerCase();
   if (lower === 'skill.md' || lower.endsWith('/skill.md')) return true;
   if (
@@ -57,15 +136,60 @@ export function parseSkillFrontmatter(content: string): {
   const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   if (!match) return {};
   const result: { name?: string; description?: string } = {};
-  for (const line of match[1].split(/\r?\n/)) {
-    const kv = line.match(/^\s*([a-zA-Z0-9_-]+)\s*:\s*(.+?)\s*$/);
+  const lines = match[1].split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const kv = line.match(/^\s*([a-zA-Z0-9_-]+)\s*:\s*(.*?)\s*$/);
     if (!kv) continue;
     const key = kv[1].toLowerCase();
-    const value = kv[2].replace(/^['"]|['"]$/g, '').trim();
+    let value = kv[2].trim();
+    // Support YAML folded/literal block scalars (>, >-, |, |-)
+    if (value === '>' || value === '>-' || value === '|' || value === '|-') {
+      const blockLines: string[] = [];
+      while (i + 1 < lines.length && /^\s+/.test(lines[i + 1])) {
+        i += 1;
+        blockLines.push(lines[i].trim());
+      }
+      value = blockLines.join(' ').trim();
+    } else {
+      value = value.replace(/^['"]|['"]$/g, '').trim();
+    }
     if (key === 'name' && value) result.name = value;
     if (key === 'description' && value) result.description = value;
   }
   return result;
+}
+
+export function validateSkillFrontmatter(content: string): {
+  valid: boolean;
+  name?: string;
+  description?: string;
+  reason?: string;
+} {
+  const text = String(content || '').trim();
+  if (!text) {
+    return { valid: false, reason: 'empty_content' };
+  }
+  const fm = parseSkillFrontmatter(text);
+  const name = fm.name?.trim();
+  const description = fm.description?.trim();
+  if (!name) {
+    return { valid: false, reason: 'missing_name' };
+  }
+  if (
+    PLACEHOLDER_NAMES.has(name.toLowerCase()) ||
+    /^<[^>]+>$/.test(name) ||
+    SEMVER_DIR_RE.test(name)
+  ) {
+    return { valid: false, reason: 'placeholder_name' };
+  }
+  if (!description || description.length < 4) {
+    return { valid: false, name, reason: 'missing_description' };
+  }
+  if (PLACEHOLDER_DESCRIPTIONS.has(description.toLowerCase()) || /^<[^>]+>$/.test(description)) {
+    return { valid: false, name, reason: 'placeholder_description' };
+  }
+  return { valid: true, name, description };
 }
 
 export function slugifySkillName(raw: string): string {
@@ -76,6 +200,124 @@ export function slugifySkillName(raw: string): string {
       .replace(/[^a-z0-9._-]+/g, '-')
       .replace(/^-+|-+$/g, '') || 'skill'
   );
+}
+
+function encodeUtf8Bytes(input: string): Uint8Array {
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(input);
+  }
+  const bytes: number[] = [];
+  for (let i = 0; i < input.length; i += 1) {
+    let code = input.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff && i + 1 < input.length) {
+      const next = input.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        code = ((code - 0xd800) << 10) + (next - 0xdc00) + 0x10000;
+        i += 1;
+      }
+    }
+    if (code >= 0xd800 && code <= 0xdfff) {
+      code = 0xfffd;
+    }
+    if (code < 0x80) {
+      bytes.push(code);
+    } else if (code < 0x800) {
+      bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+    } else if (code < 0x10000) {
+      bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+    } else {
+      bytes.push(
+        0xf0 | (code >> 18),
+        0x80 | ((code >> 12) & 0x3f),
+        0x80 | ((code >> 6) & 0x3f),
+        0x80 | (code & 0x3f),
+      );
+    }
+  }
+  return new Uint8Array(bytes);
+}
+
+function sha1Hex(bytes: Uint8Array): string {
+  const len = bytes.length;
+  const totalLen = Math.ceil((len + 9) / 64) * 64;
+  const padded = new Uint8Array(totalLen);
+  padded.set(bytes);
+  padded[len] = 0x80;
+
+  const bitLenHi = Math.floor((len * 8) / 0x100000000);
+  const bitLenLo = (len * 8) >>> 0;
+  const view = new DataView(padded.buffer);
+  view.setUint32(totalLen - 8, bitLenHi, false);
+  view.setUint32(totalLen - 4, bitLenLo, false);
+
+  let h0 = 0x67452301;
+  let h1 = 0xefcdab89;
+  let h2 = 0x98badcfe;
+  let h3 = 0x10325476;
+  let h4 = 0xc3d2e1f0;
+  const w = new Int32Array(80);
+
+  for (let offset = 0; offset < totalLen; offset += 64) {
+    for (let i = 0; i < 16; i += 1) {
+      w[i] = view.getInt32(offset + i * 4, false);
+    }
+    for (let i = 16; i < 80; i += 1) {
+      const n = w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16];
+      w[i] = (n << 1) | (n >>> 31);
+    }
+
+    let a = h0;
+    let b = h1;
+    let c = h2;
+    let d = h3;
+    let e = h4;
+
+    for (let i = 0; i < 80; i += 1) {
+      let f: number;
+      let k: number;
+      if (i < 20) {
+        f = (b & c) | (~b & d);
+        k = 0x5a827999;
+      } else if (i < 40) {
+        f = b ^ c ^ d;
+        k = 0x6ed9eba1;
+      } else if (i < 60) {
+        f = (b & c) | (b & d) | (c & d);
+        k = 0x8f1bbcdc;
+      } else {
+        f = b ^ c ^ d;
+        k = 0xca62c1d6;
+      }
+      const temp = (((a << 5) | (a >>> 27)) + f + e + k + w[i]) | 0;
+      e = d;
+      d = c;
+      c = (b << 30) | (b >>> 2);
+      b = a;
+      a = temp;
+    }
+
+    h0 = (h0 + a) | 0;
+    h1 = (h1 + b) | 0;
+    h2 = (h2 + c) | 0;
+    h3 = (h3 + d) | 0;
+    h4 = (h4 + e) | 0;
+  }
+
+  return [h0, h1, h2, h3, h4].map((v) => (v >>> 0).toString(16).padStart(8, '0')).join('');
+}
+
+/**
+ * Pure synchronous Git Blob SHA-1 computation:
+ * sha1("blob " + utf8ByteLength + "\0" + rawContent)
+ * Matches GitHub Git Trees API `entry.sha` with zero extra network calls.
+ */
+export function computeGitBlobSha1(content: string): string {
+  const payloadBytes = encodeUtf8Bytes(String(content ?? ''));
+  const headerBytes = encodeUtf8Bytes(`blob ${payloadBytes.length}\0`);
+  const combined = new Uint8Array(headerBytes.length + payloadBytes.length);
+  combined.set(headerBytes, 0);
+  combined.set(payloadBytes, headerBytes.length);
+  return sha1Hex(combined);
 }
 
 /**
@@ -189,25 +431,32 @@ export function groupRemoteSkillAssets(params: {
     });
   }
 
-  return Array.from(groups.values()).map((group) => ({
-    id: `remote:${params.repoFullName.toLowerCase()}:${group.rootPath}`,
-    name: group.name,
-    slug: group.slug,
-    description: `${params.repoFullName} (${group.entryPath})`,
-    repoFullName: params.repoFullName,
-    repoHtmlUrl: params.repoHtmlUrl,
-    defaultBranch: params.defaultBranch,
-    commitSha: params.commitSha,
-    kind: group.kind,
-    rootPath: group.rootPath,
-    entryPath: group.entryPath,
-    files: group.files.sort((a, b) => a.relativePath.localeCompare(b.relativePath)),
-    stargazersCount: params.stargazersCount,
-  }));
-}
-
-function remoteMatchKey(repoFullName: string, rootPath: string): string {
-  return `${repoFullName.trim().toLowerCase()}::${rootPath.trim().toLowerCase()}`;
+  return Array.from(groups.values())
+    .filter((group) => {
+      if (isJunkSkillPath(group.rootPath) || isJunkSkillPath(group.entryPath)) return false;
+      // Directory-based .claude/skills/<slug> or .agents/skills/<slug> must contain a SKILL.md entry
+      if (group.kind === 'claude_skill') {
+        return group.files.some((f) => f.relativePath.toLowerCase() === 'skill.md');
+      }
+      return true;
+    })
+    .map((group) => ({
+      id: `remote:${params.repoFullName.toLowerCase()}:${group.rootPath}`,
+      name: group.name,
+      slug: group.slug,
+      description: `${params.repoFullName} (${group.entryPath})`,
+      repoFullName: params.repoFullName,
+      repoHtmlUrl: params.repoHtmlUrl,
+      defaultBranch: params.defaultBranch,
+      commitSha: params.commitSha,
+      kind: group.kind,
+      rootPath: group.rootPath,
+      entryPath: group.entryPath,
+      files: group.files
+        .sort((a, b) => a.relativePath.localeCompare(b.relativePath))
+        .slice(0, MAX_REMOTE_SKILL_FILES),
+      stargazersCount: params.stargazersCount,
+    }));
 }
 
 export function reconcileSkills(
@@ -215,123 +464,24 @@ export function reconcileSkills(
   remoteSkills: RemoteDiscoveredSkill[],
   aiAnalysisMap: Record<string, SkillAiAnalysis> = {},
 ): UnifiedSkillItem[] {
-  const remoteBySource = new Map<string, RemoteDiscoveredSkill>();
-  const remoteBySlug = new Map<string, RemoteDiscoveredSkill[]>();
-
-  for (const remote of remoteSkills) {
-    remoteBySource.set(remoteMatchKey(remote.repoFullName, remote.rootPath), remote);
-    remoteBySource.set(remoteMatchKey(remote.repoFullName, remote.entryPath), remote);
-    const slugMatches = remoteBySlug.get(remote.slug);
-    if (slugMatches) {
-      slugMatches.push(remote);
-    } else {
-      remoteBySlug.set(remote.slug, [remote]);
-    }
-  }
-
-  const matchedRemoteIds = new Set<string>();
-  const unified: UnifiedSkillItem[] = [];
-
-  for (const local of localSkills) {
-    let matchedRemote: RemoteDiscoveredSkill | undefined;
-    if (local.meta?.source_repo && local.meta?.source_path) {
-      matchedRemote = remoteBySource.get(
-        remoteMatchKey(local.meta.source_repo, local.meta.source_path),
-      );
-    }
-    if (!matchedRemote && local.meta?.source_repo) {
-      matchedRemote = remoteSkills.find(
-        (r) =>
-          r.repoFullName.toLowerCase() === local.meta?.source_repo?.toLowerCase() &&
-          r.slug === local.slug,
-      );
-    }
-    if (!matchedRemote && !local.meta?.source_repo) {
-      const slugCandidates = remoteBySlug.get(local.slug) ?? [];
-      const slugCandidate = slugCandidates.length === 1 ? slugCandidates[0] : undefined;
-      if (slugCandidate && !matchedRemoteIds.has(slugCandidate.id)) {
-        matchedRemote = slugCandidate;
-      }
-    }
-
-    if (matchedRemote) {
-      matchedRemoteIds.add(matchedRemote.id);
-      const localModified =
-        Boolean(local.meta?.content_hash) && local.meta?.content_hash !== local.contentHash;
-      const remoteUpdated =
-        Boolean(local.meta?.remote_sha) &&
-        Boolean(matchedRemote.commitSha) &&
-        local.meta?.remote_sha !== matchedRemote.commitSha;
-
-      let status: SkillSyncStatus = 'synced';
-      if (localModified) {
-        status = 'local_modified';
-      } else if (remoteUpdated) {
-        status = 'update_available';
-      }
-
-      const id = matchedRemote.id;
-      const aiAnalysis = aiAnalysisMap[id] ?? aiAnalysisMap[local.id];
-      unified.push({
-        id,
-        name: local.name || matchedRemote.name,
-        slug: local.slug || matchedRemote.slug,
-        description: aiAnalysis?.description || local.description || matchedRemote.description,
-        status,
-        local,
-        remote: matchedRemote,
-        aiAnalysis,
-        sourceRepo: matchedRemote.repoFullName,
-        sourcePath: matchedRemote.rootPath,
-      });
-    } else {
-      const aiAnalysis = aiAnalysisMap[local.id];
-      unified.push({
-        id: local.id,
-        name: local.name,
-        slug: local.slug,
-        description: aiAnalysis?.description || local.description,
-        status: 'local_only',
-        local,
-        aiAnalysis,
-        sourceRepo: local.meta?.source_repo,
-        sourcePath: local.meta?.source_path,
-      });
-    }
-  }
-
-  for (const remote of remoteSkills) {
-    if (matchedRemoteIds.has(remote.id)) continue;
-    const aiAnalysis = aiAnalysisMap[remote.id];
-    unified.push({
-      id: remote.id,
-      name: remote.name,
-      slug: remote.slug,
-      description: aiAnalysis?.description || remote.description,
-      status: 'remote_only',
-      remote,
-      aiAnalysis,
-      sourceRepo: remote.repoFullName,
-      sourcePath: remote.rootPath,
-    });
-  }
-
-  const priority: Record<SkillSyncStatus, number> = {
-    update_available: 0,
-    local_modified: 1,
-    synced: 2,
-    local_only: 3,
-    remote_only: 4,
-  };
-
-  return unified.sort((a, b) => {
-    const pDiff = priority[a.status] - priority[b.status];
-    if (pDiff !== 0) return pDiff;
-    return a.name.localeCompare(b.name);
+  return deduplicateAndReconcileSkills(localSkills, remoteSkills, aiAnalysisMap, {
+    computeGitBlobSha1,
+    slugifySkillName,
   });
 }
 
+export function isDiffTooLarge(oldText: string, newText: string): boolean {
+  const totalChars = (oldText?.length ?? 0) + (newText?.length ?? 0);
+  if (totalChars > MAX_DIFF_CHARS) return true;
+  const oldLines = oldText ? oldText.split('\n').length : 0;
+  const newLines = newText ? newText.split('\n').length : 0;
+  return oldLines + newLines > MAX_DIFF_LINES;
+}
+
 export function computeSkillLineDiff(oldText: string, newText: string): SkillDiffLine[] {
+  if (isDiffTooLarge(oldText, newText)) {
+    return [];
+  }
   const oldLines = oldText ? oldText.split('\n') : [];
   const newLines = newText ? newText.split('\n') : [];
   const result: SkillDiffLine[] = [];

@@ -664,7 +664,10 @@
     "command-view-archive": "查看归档",
     "section-adoption-status": "采用状态分布",
     "explore-active-forks": "探索活跃 Fork",
-    "find-similar-repos": "查找相似仓库"
+    "find-similar-repos": "查找相似仓库",
+    "view-on-github": "在 GitHub 上查看",
+    "view-on-github-repo": "在 GitHub 上查看 {{repo}}",
+    "no-description": "暂无描述"
   },
   "starGraph": {
     "loading": "正在加载星标关系图谱…",
@@ -1009,5 +1012,9 @@
     "paused-detail-hint": "因触发 GitHub API 速率限制，该项比对已暂停。",
     "retry-compare": "重试此项比对",
     "cancel-batch-ai": "取消总结"
+  },
+  "sidebar": {
+    "adoption-status-heading": "采纳状态",
+    "dedicated-workbench-heading": "专项工作台"
   }
 }
