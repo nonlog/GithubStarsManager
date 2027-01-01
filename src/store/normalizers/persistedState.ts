@@ -6,6 +6,11 @@ import type {
 } from '../../types';
 import { defaultHeaderMenuConfig, defaultSubscriptionChannels } from '../../types';
 import { resolveThemePresetId } from '../../constants/themePresets';
+import {
+  resolveVectorIndexIdentity,
+  resolveVectorStorageBackend,
+} from '../../constants/builtinOnnxModels';
+import { normalizeRepositoryVectorIndexStates } from '../../utils/vectorIndexState';
 import { isAppLanguage } from '../../i18n/languages';
 import { normalizeReleaseSourceSettings } from '../../utils/releaseSources';
 import { compactReleasesIfNeeded } from '../../utils/releaseCompaction';
@@ -41,6 +46,7 @@ import {
   normalizeRepositoryChatSettings,
   normalizeVectorSearchConfig,
   normalizeVectorSearchStatus,
+  normalizeVectorSearchStatusByIdentity,
   PersistedAppState,
   REQUIRED_HEADER_MENU_IDS,
 } from '../schema';
@@ -143,6 +149,71 @@ export const normalizePersistedState = (
       : (authMirror?.backendApiSecret ?? currentState.backendApiSecret ?? null));
 
   const repositories = Array.isArray(safePersisted.repositories) ? safePersisted.repositories : [];
+  const persistedEmbeddingConfigs = Array.isArray(safePersisted.embeddingConfigs)
+    ? safePersisted.embeddingConfigs
+    : [];
+  const normalizedVectorSearchConfig = normalizeVectorSearchConfig(
+    safePersisted.vectorSearchConfig,
+    persistedEmbeddingConfigs,
+  );
+  const effectiveEmbeddingConfigId =
+    normalizedVectorSearchConfig.embeddingConfigId ||
+    (typeof safePersisted.activeEmbeddingConfig === 'string'
+      ? safePersisted.activeEmbeddingConfig
+      : '');
+  const hydrationEmbeddingConfig = persistedEmbeddingConfigs.find(
+    (config) => config && typeof config === 'object' && config.id === effectiveEmbeddingConfigId,
+  );
+  const hydrationIdentity = resolveVectorIndexIdentity(
+    normalizedVectorSearchConfig,
+    hydrationEmbeddingConfig,
+  );
+  const needsVectorStateBackfill = repositories.some((repo) => {
+    if (!repo.vector_indexed_at) return false;
+    const effectiveIdentity = repo.vector_indexed_identity || hydrationIdentity;
+    return !repo.vector_indexed_identity || !repo.vector_index_states?.[effectiveIdentity];
+  });
+  const identityBackfilledRepositories = needsVectorStateBackfill
+    ? repositories.map((repo) => {
+        if (!repo.vector_indexed_at) return repo;
+        const effectiveIdentity = repo.vector_indexed_identity || hydrationIdentity;
+        const existingStates = normalizeRepositoryVectorIndexStates(repo.vector_index_states);
+        if (repo.vector_indexed_identity && existingStates?.[effectiveIdentity]) {
+          return repo;
+        }
+        return {
+          ...repo,
+          vector_indexed_identity: effectiveIdentity,
+          vector_index_states: {
+            ...(existingStates ?? {}),
+            [effectiveIdentity]: {
+              indexedAt: repo.vector_indexed_at,
+              license: repo.vector_indexed_license ?? null,
+              ...(effectiveIdentity === hydrationIdentity
+                ? { formatVersion: normalizedVectorSearchConfig.embeddingFormatVersion }
+                : {}),
+            },
+          },
+        };
+      })
+    : repositories;
+  const normalizedVectorSearchStatus = normalizeVectorSearchStatus(
+    safePersisted.vectorSearchStatus ?? currentState.vectorSearchStatus,
+  );
+  const normalizedVectorSearchStatusByIdentity = normalizeVectorSearchStatusByIdentity(
+    safePersisted.vectorSearchStatusByIdentity ?? currentState.vectorSearchStatusByIdentity,
+  );
+  const activeHydrationBackend = resolveVectorStorageBackend(normalizedVectorSearchConfig);
+  const statusMatchesHydrationBackend =
+    !normalizedVectorSearchStatus.backend ||
+    normalizedVectorSearchStatus.backend === activeHydrationBackend;
+  if (
+    !normalizedVectorSearchStatusByIdentity[hydrationIdentity] &&
+    statusMatchesHydrationBackend &&
+    (normalizedVectorSearchStatus.connected || normalizedVectorSearchStatus.vectorCount > 0)
+  ) {
+    normalizedVectorSearchStatusByIdentity[hydrationIdentity] = normalizedVectorSearchStatus;
+  }
   const gists = Array.isArray(safePersisted.gists) ? safePersisted.gists : [];
   const starredGists = Array.isArray(safePersisted.starredGists) ? safePersisted.starredGists : [];
   const releases = Array.isArray(safePersisted.releases)
@@ -166,11 +237,11 @@ export const normalizePersistedState = (
       previous === undefined ? publishedTime : Math.max(previous, publishedTime),
     );
   }
-  const needsReleaseBackfill = repositories.some(
+  const needsReleaseBackfill = identityBackfilledRepositories.some(
     (repo) => latestReleaseTimeByRepoId.has(String(repo.id)) && !repo.has_fetched_releases,
   );
   const migratedRepositories = needsReleaseBackfill
-    ? repositories.map((repo) => {
+    ? identityBackfilledRepositories.map((repo) => {
         if (repo.has_fetched_releases) {
           return repo;
         }
@@ -189,7 +260,7 @@ export const normalizePersistedState = (
               : new Date().toISOString()),
         };
       })
-    : repositories;
+    : identityBackfilledRepositories;
 
   // Default includePreRelease to true if not set (backward compatibility)
   const includePreRelease =
@@ -267,20 +338,14 @@ export const normalizePersistedState = (
       sortOrder: safePersisted.gistSearchFilters?.sortOrder || 'desc',
     },
     webdavConfigs: Array.isArray(safePersisted.webdavConfigs) ? safePersisted.webdavConfigs : [],
-    embeddingConfigs: Array.isArray(safePersisted.embeddingConfigs)
-      ? safePersisted.embeddingConfigs
-      : [],
+    embeddingConfigs: persistedEmbeddingConfigs,
     activeEmbeddingConfig:
       typeof safePersisted.activeEmbeddingConfig === 'string'
         ? safePersisted.activeEmbeddingConfig
         : null,
-    vectorSearchConfig: normalizeVectorSearchConfig(
-      safePersisted.vectorSearchConfig,
-      safePersisted.embeddingConfigs,
-    ),
-    vectorSearchStatus: normalizeVectorSearchStatus(
-      safePersisted.vectorSearchStatus ?? currentState.vectorSearchStatus,
-    ),
+    vectorSearchConfig: normalizedVectorSearchConfig,
+    vectorSearchStatus: normalizedVectorSearchStatus,
+    vectorSearchStatusByIdentity: normalizedVectorSearchStatusByIdentity,
     // Persist full mcpConfig including token so Agent configs stay stable across restarts
     // unless the user explicitly resets the token.
     mcpConfig: normalizeMcpConfig((safePersisted as Record<string, unknown>).mcpConfig),

@@ -68,7 +68,7 @@ const storeState = {
   smartViews: [] as unknown[],
   activeSmartViewId: null as string | null,
   setActiveSmartViewId: vi.fn(),
-  lastSync: '2026-10-28T00:00:00.000Z',
+  lastSync: '2026-10-28T00:00:00.000Z' as string | null,
 };
 
 const mockUseAppStore = vi.mocked(useAppStore);
@@ -116,6 +116,7 @@ beforeEach(() => {
   storeState.searchFilters = {};
   storeState.smartViews = [];
   storeState.activeSmartViewId = null;
+  storeState.lastSync = '2026-10-28T00:00:00.000Z';
   mockUseAppStore.mockImplementation(((selector?: (state: typeof storeState) => unknown) =>
     selector ? selector(storeState) : storeState) as typeof useAppStore);
 });
@@ -385,7 +386,7 @@ describe('CategorySidebar adoption status section', () => {
     const inboxButton = screen.getByTestId('sidebar-adoption-inbox');
     const inboxDot = inboxButton.querySelector('span[aria-hidden="true"]');
     expect(inboxDot).not.toBeNull();
-    expect(inboxDot?.className).toContain('bg-slate-400');
+    expect(inboxDot?.className).toContain('bg-muted-foreground');
     expect(inboxDot?.className).not.toContain('bg-tertiary');
 
     const sidebar = screen.getByLabelText('仓库分类');
@@ -576,5 +577,193 @@ describe('CategorySidebar category glyphs and persistent menu', () => {
     const editMenuItem = await screen.findByRole('menuitem', { name: '编辑分类' });
     await user.click(editMenuItem);
     expect(modalSpy.props?.category).toEqual(expect.objectContaining({ id: 'cat-b', icon: '📦' }));
+  });
+});
+
+describe('CategorySidebar adoption mutual exclusion and active repository counts', () => {
+  it('clears adoptionStatuses when clicking a category and keeps only one sidebar item pressed', async () => {
+    const user = userEvent.setup();
+    stubViewport(1440);
+
+    storeState.customCategories = [
+      { id: 'cat-b', name: '分类B', icon: '📦', keywords: [], isCustom: true },
+    ];
+    storeState.searchFilters = {
+      ...storeState.searchFilters,
+      adoptionStatuses: ['in_use'],
+    };
+    const repositories = [
+      {
+        id: 1,
+        full_name: 'owner/repo-b',
+        custom_category: '分类B',
+        category_locked: true,
+        adoption_status: 'in_use',
+      },
+    ] as Repository[];
+
+    const onCategorySelect = vi.fn();
+    const { unmount } = renderSidebar(repositories, {
+      selectedCategory: 'all',
+      onCategorySelect,
+    });
+
+    const inUseButton = screen.getByTestId('sidebar-adoption-in_use');
+    expect(inUseButton).toHaveAttribute('aria-pressed', 'true');
+
+    const categoryButton = screen.getByRole('button', { name: /^分类B\s*1$/ });
+    expect(categoryButton).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(categoryButton);
+
+    expect(storeState.setSearchFilters).toHaveBeenCalledWith(
+      expect.objectContaining({ adoptionStatuses: [] }),
+    );
+    expect(onCategorySelect).toHaveBeenCalledWith('cat-b');
+
+    // Simulate store reflecting cleared adoptionStatuses and new selectedCategory
+    storeState.searchFilters = {
+      ...storeState.searchFilters,
+      adoptionStatuses: [],
+    };
+    unmount();
+    renderSidebar(repositories, {
+      selectedCategory: 'cat-b',
+      onCategorySelect,
+    });
+
+    const pressedButtons = screen
+      .getAllByRole('button')
+      .filter((btn) => btn.getAttribute('aria-pressed') === 'true');
+    expect(pressedButtons).toHaveLength(1);
+    expect(pressedButtons[0]).toBe(screen.getByRole('button', { name: /^分类B\s*1$/ }));
+  });
+
+  it('does not double-highlight adoption quick view when a category is selected alongside an adoption filter', () => {
+    stubViewport(1440);
+
+    storeState.customCategories = [
+      { id: 'cat-b', name: '分类B', icon: '📦', keywords: [], isCustom: true },
+    ];
+    storeState.searchFilters = {
+      ...storeState.searchFilters,
+      adoptionStatuses: ['evaluating'],
+    };
+
+    renderSidebar([], { selectedCategory: 'cat-b' });
+
+    expect(screen.getByTestId('sidebar-adoption-evaluating')).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    expect(screen.getByRole('button', { name: /^分类B$/ })).toHaveAttribute('aria-pressed', 'true');
+
+    const pressedButtons = screen
+      .getAllByRole('button')
+      .filter((btn) => btn.getAttribute('aria-pressed') === 'true');
+    expect(pressedButtons).toHaveLength(1);
+  });
+
+  it('excludes tombstoned and unstarred repositories from top All Repositories badge and omits footer repo count', () => {
+    stubViewport(1440);
+
+    const repositories = [
+      { id: 1, full_name: 'owner/active-1', adoption_status: 'in_use' },
+      { id: 2, full_name: 'owner/active-2', adoption_status: 'inbox' },
+      {
+        id: 3,
+        full_name: 'owner/tombstoned-unstarred',
+        adoption_status: 'in_use',
+        star_status: 'local_archived_unstarred',
+      },
+      {
+        id: 4,
+        full_name: 'owner/tombstoned-missing',
+        adoption_status: 'inbox',
+        star_status: 'missing_remote',
+      },
+    ] as Repository[];
+
+    renderSidebar(repositories, { selectedCategory: 'all' });
+
+    const allButton = screen.getByRole('button', { name: /全部仓库/ });
+    expect(within(allButton).getByText('2')).toBeInTheDocument();
+    expect(within(allButton).queryByText('3')).not.toBeInTheDocument();
+    expect(within(allButton).queryByText('4')).not.toBeInTheDocument();
+
+    const sidebar = screen.getByLabelText('仓库分类');
+    const footer = sidebar.querySelector('.context-sidebar-foot') as HTMLElement;
+    expect(footer).not.toBeNull();
+    expect(within(footer).queryByText(/个仓库/)).not.toBeInTheDocument();
+    expect(screen.queryByText('2 个仓库')).not.toBeInTheDocument();
+  });
+});
+
+describe('CategorySidebar footer last-synced display', () => {
+  it('renders synced status and formatted last-synced time without duplicate repo count inside the desktop sidebar footer', () => {
+    stubViewport(1440);
+    storeState.lastSync = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+    const repositories = [
+      { id: 1, full_name: 'owner/active-1' },
+      { id: 2, full_name: 'owner/active-2' },
+    ] as Repository[];
+
+    renderSidebar(repositories);
+
+    const sidebar = screen.getByLabelText('仓库分类');
+    const footer = sidebar.querySelector('.context-sidebar-foot') as HTMLElement;
+    expect(footer).not.toBeNull();
+    expect(within(footer).getByText('星标已同步')).toBeInTheDocument();
+
+    const lastSyncRow = within(footer).getByTestId('sidebar-last-sync');
+    expect(within(lastSyncRow).getByText('最近更新时间')).toBeInTheDocument();
+    expect(within(lastSyncRow).getByText('2小时前')).toBeInTheDocument();
+    expect(lastSyncRow.getAttribute('title')).toContain('最近更新时间:');
+
+    expect(footer.querySelectorAll('.app-side-foot-meta')).toHaveLength(1);
+    expect(within(footer).queryByText(/个仓库/)).not.toBeInTheDocument();
+  });
+
+  it('shows just-now for recent syncs and never when lastSync is null without rendering repo count', () => {
+    stubViewport(1440);
+    storeState.lastSync = new Date().toISOString();
+    const repositories = [{ id: 1, full_name: 'owner/active-1' }] as Repository[];
+
+    const { unmount } = renderSidebar(repositories);
+    const recentSidebar = screen.getByLabelText('仓库分类');
+    const recentFooter = recentSidebar.querySelector('.context-sidebar-foot') as HTMLElement;
+    const recentRow = within(recentFooter).getByTestId('sidebar-last-sync');
+    expect(within(recentRow).getByText('刚刚')).toBeInTheDocument();
+    expect(within(recentFooter).getByText('星标已同步')).toBeInTheDocument();
+    expect(within(recentFooter).queryByText(/个仓库/)).not.toBeInTheDocument();
+
+    unmount();
+    storeState.lastSync = null;
+    renderSidebar(repositories);
+
+    const neverSidebar = screen.getByLabelText('仓库分类');
+    const neverFooter = neverSidebar.querySelector('.context-sidebar-foot') as HTMLElement;
+    const neverRow = within(neverFooter).getByTestId('sidebar-last-sync');
+    expect(within(neverRow).getByText('从未同步')).toBeInTheDocument();
+    expect(neverRow).toHaveAttribute('title', '最近更新时间: 从未同步');
+    expect(within(neverFooter).queryByText('星标已同步')).not.toBeInTheDocument();
+    expect(within(neverFooter).queryByText(/个仓库/)).not.toBeInTheDocument();
+  });
+
+  it('preserves footer last-synced display, truncation classes, and tooltip when isSidebarCollapsed is true', () => {
+    stubViewport(1440);
+    storeState.isSidebarCollapsed = true;
+    storeState.lastSync = '2026-10-28T00:00:00.000Z';
+
+    renderSidebar();
+
+    const sidebar = screen.getByLabelText('仓库分类');
+    const footer = sidebar.querySelector('.context-sidebar-foot') as HTMLElement;
+    const lastSyncRow = within(footer).getByTestId('sidebar-last-sync');
+    expect(lastSyncRow).toHaveClass('min-w-0');
+    expect(within(lastSyncRow).getByText('最近更新时间')).toHaveClass('truncate');
+    expect(lastSyncRow.getAttribute('title')).toContain('最近更新时间:');
+    expect(within(footer).getByText('星标已同步')).toBeInTheDocument();
+    expect(within(footer).queryByText(/个仓库/)).not.toBeInTheDocument();
   });
 });

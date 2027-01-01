@@ -162,6 +162,7 @@ export interface McpElectronAPI {
     ok: boolean;
     clients: import('../types/electron-desktop-extensions').ElectronMcpClientInfo[];
     bridgePath?: string;
+    bridgeRuntime?: import('../types/electron-desktop-extensions').ElectronMcpBridgeRuntimeInfo;
     error?: string;
   }>;
   previewClientConfig?: (
@@ -178,7 +179,9 @@ export interface McpElectronAPI {
   testBridgeConnection?: () => Promise<
     import('../types/electron-desktop-extensions').ElectronMcpBridgeTestResult
   >;
-  openClientConfigDir?: (dirPath: string) => Promise<{ ok: boolean; error?: string }>;
+  openClientConfigDir?: (
+    dirPath: string,
+  ) => Promise<{ ok: boolean; errorCode?: string; error?: string }>;
 }
 
 export const DEFAULT_GLOBAL_QUICK_SEARCH_SHORTCUT = 'CommandOrControl+Shift+K';
@@ -374,11 +377,24 @@ export interface PluginExporterBundleFile {
   content: string;
 }
 
+export type PluginExporterUnstarredPolicy = 'none' | 'mark-unstarred' | 'move-archived';
+
+export interface PluginExporterBundleSaveOptions {
+  exporterKey?: string;
+  targetDir?: string;
+  promptForDirectory?: boolean;
+  unstarredPolicy?: PluginExporterUnstarredPolicy;
+}
+
 export type PluginExporterBundleSaveResult =
   | {
       success: true;
       targetDir: string;
       fileCount: number;
+      createdCount?: number;
+      updatedCount?: number;
+      skippedCount?: number;
+      archivedCount?: number;
       totalBytes: number;
     }
   | {
@@ -386,6 +402,10 @@ export type PluginExporterBundleSaveResult =
       canceled?: boolean;
       error?: { code: string; message: string };
     };
+
+export type PluginExporterSelectDirectoryResult =
+  | { success: true; targetDir: string }
+  | { success: false; canceled?: boolean; error?: { code: string; message: string } };
 
 interface ElectronAPI {
   setProxy: (config: ProxyConfig) => Promise<{ success: boolean }>;
@@ -442,12 +462,18 @@ interface ElectronAPI {
   mcp?: McpElectronAPI;
   localApps?: import('../types/electron-desktop-extensions').ElectronLocalAppsBridge;
   skills?: import('../types/electron-desktop-extensions').ElectronSkillsBridge;
+  vectorStore?: import('../types/electron-desktop-extensions').ElectronVectorStoreBridge;
+  onnxModels?: import('../types/electron-desktop-extensions').ElectronOnnxModelsBridge;
   /** Diagnostics bridge (desktop only; absent in web builds). */
   diagnostics?: DiagnosticsElectronAPI;
   plugins?: ElectronPluginAPI & {
-    saveExporterBundle?: (request: {
-      files: PluginExporterBundleFile[];
-    }) => Promise<PluginExporterBundleSaveResult>;
+    saveExporterBundle?: (
+      request: {
+        files: PluginExporterBundleFile[];
+      } & PluginExporterBundleSaveOptions,
+    ) => Promise<PluginExporterBundleSaveResult>;
+    getRememberedExportDirectory?: (exporterKey: string) => Promise<{ targetDir: string | null }>;
+    selectExportDirectory?: (exporterKey?: string) => Promise<PluginExporterSelectDirectoryResult>;
     openExportDirectory?: (
       targetDir: string,
     ) => Promise<{ success: boolean; error?: { code: string; message: string } }>;
@@ -856,6 +882,10 @@ export type PluginExportDeliveryOutcome =
       status: 'saved-directory';
       targetDir: string;
       fileCount: number;
+      createdCount: number;
+      updatedCount: number;
+      skippedCount: number;
+      archivedCount: number;
       totalBytes: number;
     }
   | {
@@ -881,8 +911,41 @@ export const pluginExporterBridge = {
     return isElectron() && typeof window.electronAPI?.plugins?.saveExporterBundle === 'function';
   },
 
+  async getRememberedExportDirectory(exporterKey: string): Promise<string | null> {
+    if (!window.electronAPI?.plugins?.getRememberedExportDirectory) return null;
+    try {
+      const result = await window.electronAPI.plugins.getRememberedExportDirectory(exporterKey);
+      return typeof result?.targetDir === 'string' && result.targetDir.trim()
+        ? result.targetDir
+        : null;
+    } catch {
+      return null;
+    }
+  },
+
+  async selectExportDirectory(exporterKey?: string): Promise<PluginExporterSelectDirectoryResult> {
+    if (!window.electronAPI?.plugins?.selectExportDirectory) {
+      return {
+        success: false,
+        error: { code: 'PLUGIN_DESKTOP_ONLY', message: 'Directory export requires desktop client' },
+      };
+    }
+    try {
+      return await window.electronAPI.plugins.selectExportDirectory(exporterKey);
+    } catch (error) {
+      return {
+        success: false,
+        error: {
+          code: 'PLUGIN_EXPORT_WRITE_FAILED',
+          message: error instanceof Error ? error.message : String(error),
+        },
+      };
+    }
+  },
+
   async saveExporterBundle(
     files: PluginExporterBundleFile[],
+    options?: PluginExporterBundleSaveOptions,
   ): Promise<PluginExporterBundleSaveResult> {
     if (!window.electronAPI?.plugins?.saveExporterBundle) {
       return {
@@ -891,7 +954,7 @@ export const pluginExporterBridge = {
       };
     }
     try {
-      return await window.electronAPI.plugins.saveExporterBundle({ files });
+      return await window.electronAPI.plugins.saveExporterBundle({ files, ...options });
     } catch (error) {
       return {
         success: false,
@@ -947,17 +1010,22 @@ export async function deliverPluginExporterResult(
     files?: PluginExporterBundleFile[];
   },
   mode: PluginExportDeliveryMode = 'zip',
+  saveOptions?: PluginExporterBundleSaveOptions,
 ): Promise<PluginExportDeliveryOutcome> {
   const hasMultiFiles = Array.isArray(result.files) && result.files.length > 0;
 
   if (hasMultiFiles && result.files) {
     if (mode === 'directory' && pluginExporterBridge.canWriteDirectory()) {
-      const saved = await pluginExporterBridge.saveExporterBundle(result.files);
+      const saved = await pluginExporterBridge.saveExporterBundle(result.files, saveOptions);
       if (saved.success) {
         return {
           status: 'saved-directory',
           targetDir: saved.targetDir,
           fileCount: saved.fileCount,
+          createdCount: saved.createdCount ?? 0,
+          updatedCount: saved.updatedCount ?? 0,
+          skippedCount: saved.skippedCount ?? 0,
+          archivedCount: saved.archivedCount ?? 0,
           totalBytes: saved.totalBytes,
         };
       }

@@ -17,6 +17,9 @@ const mocks = vi.hoisted(() => ({
   updateRepositoriesMetadata: vi.fn(),
   getRepositoryReadme: vi.fn(),
   graphqlFetchRepositoryReadmes: vi.fn(),
+  localClear: vi.fn(),
+  localGetStatus: vi.fn(),
+  reconcileRemoteVectorIndexState: vi.fn(),
 }));
 
 vi.mock('../../../store/useAppStore', () => ({
@@ -27,6 +30,7 @@ vi.mock('../../../store/useAppStore', () => ({
 }));
 vi.mock('../../../services/vectorSearchService', () => ({
   EMBEDDING_FORMAT_VERSION: 3,
+  DEFAULT_EMBED_CONCURRENCY: 3,
   EmbeddingClient: class {
     testConnection = mocks.testEmbeddingConnection;
   },
@@ -34,8 +38,20 @@ vi.mock('../../../services/vectorSearchService', () => ({
     cleanup = mocks.cleanup;
     testConnection = vi.fn();
   },
+  LocalVectorStore: class {
+    clear = mocks.localClear;
+    getStatus = mocks.localGetStatus;
+  },
+  createEmbeddingClient: () => ({
+    testConnection: mocks.testEmbeddingConnection,
+  }),
+  createVectorStore: () => ({
+    cleanup: mocks.cleanup,
+    testConnection: vi.fn(),
+  }),
   indexAllRepos: mocks.indexAllRepos,
   needsReindex: mocks.needsReindex,
+  reconcileRemoteVectorIndexState: mocks.reconcileRemoteVectorIndexState,
   // 与真实实现同构：分析过滤 → 增量 needsReindex → 按 id 首条去重
   selectIndexableRepos: (
     repos: Repository[],
@@ -110,6 +126,14 @@ const createStoreState = () => ({
   },
   repositories: [repository],
   githubToken: null as string | null,
+  vectorIndexingState: {
+    isIndexing: false,
+    phase: null,
+    phaseDone: 0,
+    phaseTotal: 0,
+    pausedForQuery: false,
+    result: null,
+  },
   setVectorSearchStatus: mocks.setVectorSearchStatus,
   setVectorIndexingState: mocks.setVectorIndexingState,
   setVectorSearchConfig: mocks.setVectorSearchConfig,
@@ -130,6 +154,8 @@ describe('useVectorSearchActions', () => {
     mocks.cleanup.mockResolvedValue(undefined);
     mocks.needsReindex.mockReset();
     mocks.needsReindex.mockReturnValue(false);
+    mocks.localClear.mockResolvedValue({ deleted: 1 });
+    mocks.localGetStatus.mockResolvedValue({ vectorCount: 0, dimensions: 0 });
   });
 
   it('keeps the embedding format migration pending when indexing has failed repositories', async () => {
@@ -189,6 +215,7 @@ describe('useVectorSearchActions', () => {
     );
     expect(mocks.setVectorSearchStatus).toHaveBeenLastCalledWith(
       expect.objectContaining({ vectorCount: 2 }),
+      expect.any(String),
     );
   });
 
@@ -313,6 +340,7 @@ describe('useVectorSearchActions', () => {
     expect(mocks.setVectorIndexingState).toHaveBeenLastCalledWith({
       isIndexing: false,
       phase: null,
+      pausedForQuery: false,
       result: null,
     });
     expect(mocks.setVectorSearchConfig).not.toHaveBeenCalled();
@@ -535,6 +563,7 @@ describe('useVectorSearchActions', () => {
     expect(mocks.setVectorIndexingState).toHaveBeenLastCalledWith({
       isIndexing: false,
       phase: null,
+      pausedForQuery: false,
       result: null,
     });
   });
@@ -631,6 +660,7 @@ describe('useVectorSearchActions', () => {
       phase: null,
       phaseDone: 0,
       phaseTotal: 0,
+      pausedForQuery: false,
       result: null,
     });
 
@@ -647,5 +677,386 @@ describe('useVectorSearchActions', () => {
 
     expect(mocks.setVectorIndexingState).not.toHaveBeenCalled();
     expect(mocks.updateRepositoriesMetadata).not.toHaveBeenCalled();
+  });
+
+  it('clears repository index stamps after clearing the local vector index', async () => {
+    storeState.vectorSearchConfig = {
+      enabled: true,
+      embeddingFormatVersion: 3,
+      storageBackend: 'local',
+      embeddingProvider: 'builtin-onnx',
+      builtinModelId: 'bge-small-zh-v1.5',
+      workerUrl: '',
+      authToken: '',
+      embeddingConfigId: '',
+      indexMode: 'readme',
+      readmeMaxChars: 6000,
+    } as typeof storeState.vectorSearchConfig;
+    storeState.repositories = [
+      {
+        ...repository,
+        vector_indexed_at: '2026-08-01T00:00:00.000Z',
+        vector_indexed_license: null,
+        vector_indexed_identity: 'local|model',
+      } as Repository,
+    ];
+    const { result } = renderHook(() => useVectorSearchActions());
+
+    await act(async () => {
+      await result.current.clearLocalIndex();
+    });
+
+    expect(mocks.localClear).toHaveBeenCalledTimes(1);
+    expect(mocks.updateRepositoriesMetadata).toHaveBeenCalledWith([
+      expect.objectContaining({
+        id: 1,
+        patch: expect.objectContaining({
+          vector_indexed_at: undefined,
+          vector_indexed_license: undefined,
+          vector_indexed_identity: undefined,
+        }),
+      }),
+    ]);
+  });
+
+  it('rejects clearing the local index while indexing is running', async () => {
+    storeState.vectorIndexingState.isIndexing = true;
+    const { result } = renderHook(() => useVectorSearchActions());
+
+    await expect(result.current.clearLocalIndex()).rejects.toThrow(
+      'Cannot clear local index while indexing',
+    );
+    expect(mocks.localClear).not.toHaveBeenCalled();
+    expect(mocks.updateRepositoriesMetadata).not.toHaveBeenCalled();
+  });
+
+  it('preserves cloudflare indexed state when switching to local and rebuild fails with 0 indexed', async () => {
+    const cloudflareIdentity = JSON.stringify({
+      v: 1,
+      storageBackend: 'cloudflare',
+      workerUrl: 'https://worker.example.com',
+      embeddingProvider: 'external-api',
+      modelId: 'external:openai:https://example.com/v1:text-embedding-3-small',
+      dimensions: 1536,
+      externalEndpoint: 'https://example.com/v1',
+    });
+    const indexedRepo: Repository = {
+      ...repository,
+      id: 10,
+      vector_indexed_at: '2026-08-26T00:00:00.000Z',
+      vector_indexed_identity: cloudflareIdentity,
+      vector_indexed_license: null,
+      vector_index_states: {
+        [cloudflareIdentity]: {
+          indexedAt: '2026-08-26T00:00:00.000Z',
+          license: null,
+          formatVersion: 3,
+        },
+      },
+    };
+    storeState.repositories = [indexedRepo];
+    storeState.vectorSearchConfig = {
+      enabled: true,
+      embeddingFormatVersion: 3,
+      storageBackend: 'local',
+      embeddingProvider: 'builtin-onnx',
+      builtinModelId: 'bge-small-zh-v1.5',
+      workerUrl: 'https://worker.example.com',
+      authToken: 'worker-token',
+      embeddingConfigId: 'embedding',
+      indexMode: 'readme',
+      readmeMaxChars: 6000,
+    } as typeof storeState.vectorSearchConfig;
+    mocks.indexAllRepos.mockResolvedValue({
+      indexed: 0,
+      skipped: 0,
+      errors: 1,
+      error: 'ONNX runtime failed to initialize',
+      indexedRepoIds: [],
+    });
+
+    const { result } = renderHook(() => useVectorSearchActions());
+    await act(async () => {
+      await result.current.rebuildIndex({
+        ...draft,
+        storageBackend: 'local',
+        embeddingProvider: 'builtin-onnx',
+        builtinModelId: 'bge-small-zh-v1.5',
+        model: 'bge-small-zh-v1.5',
+        dimensions: 512,
+      });
+    });
+
+    // Rebuild failed with 0 indexed: must NOT wipe cloudflare stamps or overwrite vectorSearchStatus
+    expect(mocks.updateRepositoriesMetadata).not.toHaveBeenCalled();
+    expect(mocks.setVectorSearchStatus).not.toHaveBeenCalled();
+    expect(storeState.repositories[0].vector_index_states?.[cloudflareIdentity]).toEqual({
+      indexedAt: '2026-08-26T00:00:00.000Z',
+      license: null,
+      formatVersion: 3,
+    });
+  });
+
+  it('preserves cloudflare stamps when rebuilding local index succeeds and when clearing local index', async () => {
+    const cloudflareIdentity = JSON.stringify({
+      v: 1,
+      storageBackend: 'cloudflare',
+      workerUrl: 'https://worker.example.com',
+      embeddingProvider: 'external-api',
+      modelId: 'external:openai:https://example.com/v1:text-embedding-3-small',
+      dimensions: 1536,
+      externalEndpoint: 'https://example.com/v1',
+    });
+    const localIdentity = JSON.stringify({
+      v: 1,
+      storageBackend: 'local',
+      workerUrl: '',
+      embeddingProvider: 'builtin-onnx',
+      modelId: 'builtin:bge-small-zh-v1.5',
+      dimensions: 512,
+      externalEndpoint: '',
+    });
+    const repoWithCloudflare: Repository = {
+      ...repository,
+      id: 20,
+      vector_indexed_at: '2026-08-26T00:00:00.000Z',
+      vector_indexed_identity: cloudflareIdentity,
+      vector_indexed_license: 'MIT',
+      license: 'MIT',
+      vector_index_states: {
+        [cloudflareIdentity]: {
+          indexedAt: '2026-08-26T00:00:00.000Z',
+          license: 'MIT',
+          formatVersion: 3,
+        },
+      },
+    };
+    storeState.repositories = [repoWithCloudflare];
+    storeState.vectorSearchConfig = {
+      enabled: true,
+      embeddingFormatVersion: 3,
+      storageBackend: 'local',
+      embeddingProvider: 'builtin-onnx',
+      builtinModelId: 'bge-small-zh-v1.5',
+      workerUrl: 'https://worker.example.com',
+      authToken: 'worker-token',
+      embeddingConfigId: 'embedding',
+      indexMode: 'readme',
+      readmeMaxChars: 6000,
+    } as typeof storeState.vectorSearchConfig;
+    mocks.updateRepositoriesMetadata.mockImplementation(
+      (updates: Array<{ id: number; patch: Partial<Repository> }>) => {
+        storeState.repositories = storeState.repositories.map((repo) => {
+          const update = updates.find((u) => u.id === repo.id);
+          return update ? { ...repo, ...update.patch } : repo;
+        });
+      },
+    );
+    mocks.indexAllRepos.mockImplementation(
+      async (_repos, _client, _store, options: { onRepoIndexed?: (id: number) => void }) => {
+        options.onRepoIndexed?.(20);
+        return { indexed: 1, skipped: 0, errors: 0, indexedRepoIds: [20] };
+      },
+    );
+
+    const { result } = renderHook(() => useVectorSearchActions());
+    await act(async () => {
+      await result.current.rebuildIndex({
+        ...draft,
+        storageBackend: 'local',
+        embeddingProvider: 'builtin-onnx',
+        builtinModelId: 'bge-small-zh-v1.5',
+        model: 'bge-small-zh-v1.5',
+        dimensions: 512,
+      });
+    });
+
+    // Both cloudflare and local identities must coexist after local rebuild
+    expect(storeState.repositories[0].vector_index_states?.[cloudflareIdentity]).toEqual({
+      indexedAt: '2026-08-26T00:00:00.000Z',
+      license: 'MIT',
+      formatVersion: 3,
+    });
+    expect(storeState.repositories[0].vector_index_states?.[localIdentity]).toEqual(
+      expect.objectContaining({
+        indexedAt: expect.any(String),
+        license: 'MIT',
+        formatVersion: 3,
+      }),
+    );
+
+    // Clearing local index must remove ONLY local identity while keeping cloudflare intact
+    await act(async () => {
+      await result.current.clearLocalIndex();
+    });
+
+    expect(storeState.repositories[0].vector_index_states?.[localIdentity]).toBeUndefined();
+    expect(storeState.repositories[0].vector_index_states?.[cloudflareIdentity]).toEqual({
+      indexedAt: '2026-08-26T00:00:00.000Z',
+      license: 'MIT',
+      formatVersion: 3,
+    });
+    expect(storeState.repositories[0].vector_indexed_identity).toBe(cloudflareIdentity);
+  });
+
+  it('syncRemoteIndexState recovers remote patches and updates status without bumping embeddingFormatVersion', async () => {
+    mocks.reconcileRemoteVectorIndexState.mockResolvedValue({
+      status: 'recovered',
+      recoveredCount: 1,
+      remoteVectorCount: 1,
+      remoteDimensions: 1536,
+      patches: [
+        {
+          id: 1,
+          patch: {
+            vector_indexed_at: '2026-08-26T00:00:00.000Z',
+          },
+        },
+      ],
+    });
+
+    const { result } = renderHook(() => useVectorSearchActions());
+    let syncRes: Awaited<ReturnType<typeof result.current.syncRemoteIndexState>> | undefined;
+    await act(async () => {
+      syncRes = await result.current.syncRemoteIndexState({
+        ...draft,
+        storageBackend: 'cloudflare',
+      });
+    });
+
+    expect(syncRes).toMatchObject({
+      status: 'recovered',
+      recoveredCount: 1,
+      remoteVectorCount: 1,
+      remoteDimensions: 1536,
+    });
+    expect(mocks.updateRepositoriesMetadata).toHaveBeenCalledTimes(1);
+    expect(mocks.setVectorSearchStatus).toHaveBeenCalledWith(
+      expect.objectContaining({
+        connected: true,
+        vectorCount: 1,
+        dimensions: 1536,
+        backend: 'cloudflare',
+        lastSyncAt: expect.any(String),
+      }),
+      expect.any(String),
+    );
+    expect(mocks.reconcileRemoteVectorIndexState).toHaveBeenCalledWith(
+      expect.any(Array),
+      expect.anything(),
+      expect.objectContaining({
+        currentIdentity: expect.any(String),
+        currentFormatVersion: 1,
+      }),
+    );
+    expect(mocks.setVectorSearchConfig).not.toHaveBeenCalled();
+    expect(result.current.remoteSyncResult?.status).toBe('recovered');
+  });
+
+  it('syncRemoteIndexState preserves lastSyncAt on already-synced and ignores stale responses after reset', async () => {
+    Object.assign(storeState, {
+      vectorSearchStatus: {
+        connected: true,
+        vectorCount: 1,
+        dimensions: 1536,
+        backend: 'cloudflare',
+        lastSyncAt: '2026-08-20T12:00:00.000Z',
+      },
+    });
+    mocks.reconcileRemoteVectorIndexState.mockResolvedValueOnce({
+      status: 'already-synced',
+      recoveredCount: 0,
+      remoteVectorCount: 1,
+      remoteDimensions: 1536,
+      patches: [],
+    });
+
+    const { result } = renderHook(() => useVectorSearchActions());
+    await act(async () => {
+      await result.current.syncRemoteIndexState({ ...draft, storageBackend: 'cloudflare' });
+    });
+
+    expect(mocks.setVectorSearchStatus).toHaveBeenCalledWith(
+      expect.objectContaining({
+        connected: true,
+        vectorCount: 1,
+        lastSyncAt: '2026-08-20T12:00:00.000Z',
+        backend: 'cloudflare',
+      }),
+      expect.any(String),
+    );
+
+    // Stale in-flight sync invalidated by resetRemoteSyncResult must not mutate store or result
+    mocks.updateRepositoriesMetadata.mockClear();
+    let resolveDelayed!: (value: {
+      status: 'recovered';
+      recoveredCount: number;
+      remoteVectorCount: number;
+      remoteDimensions: number;
+      patches: Array<{ id: number; patch: Partial<Repository> }>;
+    }) => void;
+    mocks.reconcileRemoteVectorIndexState.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveDelayed = resolve;
+        }),
+    );
+
+    let pendingSync!: Promise<unknown>;
+    act(() => {
+      pendingSync = result.current.syncRemoteIndexState({ ...draft, storageBackend: 'cloudflare' });
+    });
+    expect(result.current.syncingRemoteState).toBe(true);
+
+    act(() => {
+      result.current.resetRemoteSyncResult();
+    });
+    expect(result.current.syncingRemoteState).toBe(false);
+    expect(result.current.remoteSyncResult).toBeNull();
+
+    await act(async () => {
+      resolveDelayed({
+        status: 'recovered',
+        recoveredCount: 1,
+        remoteVectorCount: 1,
+        remoteDimensions: 1536,
+        patches: [{ id: 1, patch: { vector_indexed_at: '2026-08-26T00:00:00.000Z' } }],
+      });
+      await pendingSync;
+    });
+
+    expect(mocks.updateRepositoriesMetadata).not.toHaveBeenCalled();
+    expect(result.current.remoteSyncResult).toBeNull();
+  });
+
+  it('syncRemoteIndexState returns unsupported for local backend and error on network failure', async () => {
+    const { result } = renderHook(() => useVectorSearchActions());
+
+    let localRes: Awaited<ReturnType<typeof result.current.syncRemoteIndexState>> | undefined;
+    await act(async () => {
+      localRes = await result.current.syncRemoteIndexState({
+        ...draft,
+        storageBackend: 'local',
+      });
+    });
+    expect(localRes?.status).toBe('unsupported');
+    expect(mocks.reconcileRemoteVectorIndexState).not.toHaveBeenCalled();
+
+    mocks.reconcileRemoteVectorIndexState.mockRejectedValueOnce(new Error('Worker 502'));
+    let errorRes: Awaited<ReturnType<typeof result.current.syncRemoteIndexState>> | undefined;
+    await act(async () => {
+      errorRes = await result.current.syncRemoteIndexState({
+        ...draft,
+        storageBackend: 'cloudflare',
+      });
+    });
+    expect(errorRes).toMatchObject({
+      status: 'error',
+      error: 'Worker 502',
+    });
+    expect(result.current.remoteSyncResult).toMatchObject({
+      status: 'error',
+      error: 'Worker 502',
+    });
   });
 });

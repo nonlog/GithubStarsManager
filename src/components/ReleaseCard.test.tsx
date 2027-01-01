@@ -959,4 +959,380 @@ describe('ReleaseCard asset updated indicator', () => {
       );
     });
   });
+
+  describe('local updater card-header rollback and 3-tier asset action classification', () => {
+    it('renders card-header quick rollback button with previous version when backup exists and triggers onRollbackUpdate', () => {
+      const onRollbackUpdate = vi.fn();
+      renderCard({
+        release: makeRelease(8801),
+        isDesktopApp: true,
+        hasRollbackBackup: true,
+        latestRollbackVersion: 'v1.4.0',
+        onRollbackUpdate,
+      });
+
+      const rollbackBtn = screen.getByTestId('release-card-rollback-btn');
+      expect(rollbackBtn).toHaveTextContent('v1.4.0');
+      fireEvent.click(rollbackBtn);
+      expect(onRollbackUpdate).toHaveBeenCalledWith('owner/repo');
+    });
+
+    it('classifies completed assets into replace_local_app, open_installer, and open_file tiers', () => {
+      const makeCompletedTask = (id: string, fileName: string) => ({
+        id,
+        key: id,
+        url: `https://example.com/${fileName}`,
+        fileName,
+        filePath: `/tmp/${fileName}`,
+        repoFullName: 'owner/repo',
+        tagName: 'v2.0.0',
+        status: 'completed' as const,
+        receivedBytes: 100,
+        totalBytes: 100,
+        speedBytesPerSec: 0,
+        sha256: 'abc',
+        expectedSha256: null,
+        checksumStatus: 'unverified' as const,
+        error: null,
+        startedAt: 1,
+        updatedAt: 2,
+      });
+
+      const release = makeRelease(8802, {
+        assets: [
+          {
+            id: 1,
+            name: 'Demo-2.0.dmg',
+            browser_download_url: 'https://example.com/Demo-2.0.dmg',
+            size: 1024,
+            download_count: 1,
+            content_type: 'application/octet-stream',
+            created_at: '2026-01-01T00:00:00.000Z',
+            updated_at: '2026-01-01T00:00:00.000Z',
+          },
+          {
+            id: 2,
+            name: 'Demo-2.0.pkg',
+            browser_download_url: 'https://example.com/Demo-2.0.pkg',
+            size: 1024,
+            download_count: 1,
+            content_type: 'application/octet-stream',
+            created_at: '2026-01-01T00:00:00.000Z',
+            updated_at: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+      });
+
+      const dmgLink = {
+        name: 'Demo-2.0.dmg',
+        url: 'https://example.com/Demo-2.0.dmg',
+        size: 1024,
+        downloadCount: 1,
+        source: 'asset' as const,
+      };
+      const pkgLink = {
+        name: 'Demo-2.0.pkg',
+        url: 'https://example.com/Demo-2.0.pkg',
+        size: 1024,
+        downloadCount: 1,
+        source: 'asset' as const,
+      };
+
+      const prevSupported = desktopDownloadMock.supported;
+      desktopDownloadMock.supported = true;
+      desktopDownloadMock.tasksByKey = new Map([
+        [computeRpcDownloadKey(dmgLink), makeCompletedTask('t-1', 'Demo-2.0.dmg')],
+        [computeRpcDownloadKey(pkgLink), makeCompletedTask('t-2', 'Demo-2.0.pkg')],
+      ]);
+      storeState.rpcDownloadConfig = { enabled: false, host: '', port: 6800 };
+
+      try {
+        renderCard({
+          release,
+          downloadLinks: [dmgLink, pkgLink],
+          isDesktopApp: true,
+          isAssetsExpanded: true,
+          repoRule: {
+            prerelease_mode: 'inherit',
+            version_include_regex: '',
+            version_exclude_regex: '',
+            installed_version: 'v1.0.0',
+            local_target: {
+              type: 'macos_app',
+              install_path: '/Applications/Demo.app',
+            },
+          },
+          onInstallAsset: vi.fn(),
+        });
+
+        const installButtons = screen.getAllByTestId('desktop-download-install-btn');
+        expect(installButtons).toHaveLength(2);
+        expect(installButtons[0]).toHaveTextContent(/更新本机应用|Update Local App/i);
+        expect(installButtons[1]).toHaveTextContent(/打开安装程序|Open Installer/i);
+      } finally {
+        desktopDownloadMock.supported = prevSupported;
+        desktopDownloadMock.tasksByKey = new Map();
+        storeState.rpcDownloadConfig = { enabled: true, host: '', port: 6800 };
+      }
+    });
+
+    it('hands the bound local target to the installer only for a real replacement', () => {
+      const makeCompletedTask = (id: string, fileName: string) => ({
+        id,
+        key: id,
+        url: `https://example.com/${fileName}`,
+        fileName,
+        filePath: `/tmp/${fileName}`,
+        repoFullName: 'owner/repo',
+        tagName: 'v2.0.0',
+        status: 'completed' as const,
+        receivedBytes: 100,
+        totalBytes: 100,
+        speedBytesPerSec: 0,
+        sha256: 'abc',
+        expectedSha256: null,
+        checksumStatus: 'unverified' as const,
+        error: null,
+        startedAt: 1,
+        updatedAt: 2,
+      });
+      const assetNames = ['demo-linux-amd64', 'Demo-2.0.msi', 'repo-abc123.tar.gz'];
+      const release = makeRelease(8803, {
+        assets: assetNames.map((name, idx) => ({
+          id: idx + 1,
+          name,
+          browser_download_url: `https://example.com/${name}`,
+          size: 1024,
+          download_count: 1,
+          content_type: 'application/octet-stream',
+          created_at: '2026-01-01T00:00:00.000Z',
+          updated_at: '2026-01-01T00:00:00.000Z',
+        })),
+      });
+      const binaryLink = {
+        name: assetNames[0],
+        url: `https://example.com/${assetNames[0]}`,
+        size: 1024,
+        downloadCount: 1,
+      };
+      const msiLink = {
+        name: assetNames[1],
+        url: `https://example.com/${assetNames[1]}`,
+        size: 1024,
+        downloadCount: 1,
+      };
+      const sourceLink = {
+        name: assetNames[2],
+        url: `https://example.com/${assetNames[2]}`,
+        size: 1024,
+        downloadCount: 1,
+        isSourceCode: true,
+      };
+      const repoRule = {
+        prerelease_mode: 'inherit' as const,
+        version_include_regex: '',
+        version_exclude_regex: '',
+        installed_version: 'v1.0.0',
+        local_target: { type: 'executable' as const, install_path: '/usr/local/bin/demo' },
+      };
+      const onInstallAsset = vi.fn();
+
+      const prevSupported = desktopDownloadMock.supported;
+      desktopDownloadMock.supported = true;
+      desktopDownloadMock.tasksByKey = new Map([
+        [computeRpcDownloadKey(binaryLink), makeCompletedTask('t-1', assetNames[0])],
+        [computeRpcDownloadKey(msiLink), makeCompletedTask('t-2', assetNames[1])],
+        [computeRpcDownloadKey(sourceLink), makeCompletedTask('t-3', assetNames[2])],
+      ]);
+      storeState.rpcDownloadConfig = { enabled: false, host: '', port: 6800 };
+
+      try {
+        renderCard({
+          release,
+          downloadLinks: [binaryLink, msiLink, sourceLink],
+          isDesktopApp: true,
+          isAssetsExpanded: true,
+          repoRule,
+          onInstallAsset,
+        });
+
+        const installButtons = screen.getAllByTestId('desktop-download-install-btn');
+        expect(installButtons).toHaveLength(3);
+        expect(installButtons[0]).toHaveAttribute('data-action-mode', 'replace_local_app');
+        expect(installButtons[1]).toHaveAttribute('data-action-mode', 'open_file');
+        expect(installButtons[2]).toHaveAttribute('data-action-mode', 'open_file');
+        expect(installButtons[1]).toHaveTextContent(/打开文件|Open File/i);
+        expect(installButtons[2]).toHaveTextContent(/打开文件|Open File/i);
+
+        fireEvent.click(installButtons[1]);
+        fireEvent.click(installButtons[2]);
+        expect(onInstallAsset).toHaveBeenCalledTimes(2);
+        for (const call of onInstallAsset.mock.calls) {
+          // "Open" actions must never carry the bound target to the main process.
+          expect(call[1]).toBeUndefined();
+        }
+        expect(onInstallAsset.mock.calls[0][0]).toMatchObject({ fileName: 'Demo-2.0.msi' });
+        expect(onInstallAsset.mock.calls[1][0]).toMatchObject({ fileName: 'repo-abc123.tar.gz' });
+
+        fireEvent.click(installButtons[0]);
+        expect(onInstallAsset).toHaveBeenCalledTimes(3);
+        expect(onInstallAsset.mock.calls[2][1]).toBe(repoRule);
+      } finally {
+        desktopDownloadMock.supported = prevSupported;
+        desktopDownloadMock.tasksByKey = new Map();
+        storeState.rpcDownloadConfig = { enabled: true, host: '', port: 6800 };
+      }
+    });
+  });
+
+  describe('adaptive action button spacing and vertical alignment', () => {
+    it('renders Assets, Notes, and Summary in a content-adaptive flex row without fixed grid columns', () => {
+      const { container } = renderCard({
+        release: makeRelease(9101, { body: '## Notes\n- Improved performance' }),
+        downloadLinks: [
+          {
+            name: 'demo-v2.0.0.dmg',
+            url: 'https://example.com/demo-v2.0.0.dmg',
+            size: 1024,
+            downloadCount: 1,
+          },
+        ],
+      });
+
+      const actionsRow = container.querySelector('[data-release-actions]');
+      expect(actionsRow).not.toBeNull();
+      expect(actionsRow?.className).toContain('flex');
+      expect(actionsRow?.className).toContain('items-center');
+      expect(actionsRow?.className).toContain('justify-end');
+      expect(actionsRow?.className).not.toContain('xl:grid-cols-');
+
+      const labelButtons = actionsRow?.querySelectorAll('[data-release-action-label]');
+      expect(labelButtons).toHaveLength(3);
+      for (const btn of Array.from(labelButtons ?? [])) {
+        expect(btn.className).toContain('app-row-action--label');
+        expect(btn.className).toContain('whitespace-nowrap');
+      }
+      expect(actionsRow?.querySelectorAll('[data-release-action-placeholder]')).toHaveLength(0);
+    });
+
+    it('renders inert language-matched placeholders without text nodes when optional actions are absent', () => {
+      const { container } = renderCard({
+        release: makeRelease(9102, { body: '' }),
+        downloadLinks: [],
+      });
+
+      const actionsRow = container.querySelector('[data-release-actions]');
+      expect(actionsRow).not.toBeNull();
+      expect(actionsRow?.querySelectorAll('[data-release-action-label]')).toHaveLength(0);
+
+      const placeholders = actionsRow?.querySelectorAll('[data-release-action-placeholder]');
+      expect(placeholders).toHaveLength(3);
+      expect(
+        actionsRow
+          ?.querySelector('[data-release-action-placeholder="assets"]')
+          ?.getAttribute('aria-hidden'),
+      ).toBe('true');
+      expect(
+        actionsRow
+          ?.querySelector('[data-release-action-placeholder="notes"]')
+          ?.getAttribute('aria-hidden'),
+      ).toBe('true');
+      expect(
+        actionsRow
+          ?.querySelector('[data-release-action-placeholder="summary"]')
+          ?.getAttribute('aria-hidden'),
+      ).toBe('true');
+
+      // Placeholders use CSS attr(data-placeholder-label) so they do not pollute DOM text or screen queries.
+      expect(
+        actionsRow?.querySelector('[data-release-action-placeholder="assets"]')?.textContent,
+      ).toBe('');
+      expect(
+        actionsRow
+          ?.querySelector(
+            '[data-release-action-placeholder="assets"] .release-action-placeholder-text',
+          )
+          ?.getAttribute('data-placeholder-label'),
+      ).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /资产|Assets/i })).toBeNull();
+      expect(screen.queryByRole('button', { name: /日志|Notes/i })).toBeNull();
+      expect(screen.queryByRole('button', { name: /总结|Summary/i })).toBeNull();
+    });
+
+    it('wraps AISetupIndicatorDot in a fixed-size trailing slot when AI is unconfigured', () => {
+      const prevConfigs = storeState.aiConfigs;
+      const prevActive = storeState.activeAIConfig;
+      storeState.aiConfigs = [];
+      storeState.activeAIConfig = null;
+
+      try {
+        renderCard({
+          release: makeRelease(9103, { body: '## Notes\n- Added feature' }),
+        });
+
+        const summaryBtn = screen.getByRole('button', { name: '总结 (AI 总结本次更新)' });
+        const trailingSlot = summaryBtn.querySelector('.release-action-trailing-slot');
+        expect(trailingSlot).not.toBeNull();
+        expect(trailingSlot).toHaveAttribute('aria-hidden', 'true');
+
+        const indicator = within(summaryBtn).getByTestId('ai-setup-indicator');
+        expect(trailingSlot).toContainElement(indicator);
+      } finally {
+        storeState.aiConfigs = prevConfigs;
+        storeState.activeAIConfig = prevActive;
+      }
+    });
+
+    it('preserves a fixed-size trailing slot while summary is loading to prevent horizontal shift', async () => {
+      const prevConfigs = storeState.aiConfigs;
+      const prevActive = storeState.activeAIConfig;
+      storeState.aiConfigs = [
+        {
+          id: 'ai-config',
+          name: 'Test AI',
+          baseUrl: 'https://example.com/v1',
+          apiKey: 'ai-key',
+          model: 'ai-model',
+        },
+      ];
+      storeState.activeAIConfig = 'ai-config';
+
+      let resolveSummary: ((value: string) => void) | undefined;
+      const analyzeMock = vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveSummary = resolve;
+          }),
+      );
+      const { AIService } = await import('../services/aiService');
+      vi.mocked(AIService).mockImplementation(function () {
+        return { analyzeReleaseSummary: analyzeMock } as unknown as InstanceType<typeof AIService>;
+      });
+
+      try {
+        renderCard({
+          release: makeRelease(9104, { body: '## Notes\n- Performance fix' }),
+        });
+
+        const summaryBtn = screen.getByRole('button', { name: '总结 (AI 总结本次更新)' });
+        expect(summaryBtn.querySelector('.release-action-trailing-slot')).toBeNull();
+
+        fireEvent.click(summaryBtn);
+
+        await waitFor(() => expect(summaryBtn).toBeDisabled());
+        const trailingSlot = summaryBtn.querySelector('.release-action-trailing-slot');
+        expect(trailingSlot).not.toBeNull();
+        expect(trailingSlot).toHaveAttribute('aria-hidden', 'true');
+
+        await act(async () => {
+          resolveSummary?.('总结结果');
+        });
+        await waitFor(() => expect(summaryBtn).not.toBeDisabled());
+        expect(summaryBtn.querySelector('.release-action-trailing-slot')).toBeNull();
+      } finally {
+        storeState.aiConfigs = prevConfigs;
+        storeState.activeAIConfig = prevActive;
+      }
+    });
+  });
 });

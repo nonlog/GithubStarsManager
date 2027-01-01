@@ -132,16 +132,28 @@ export interface ElectronLocalAppBackup {
 
 export interface ElectronLocalAppApplyResult {
   ok: boolean;
-  mode?: 'macos_app_replaced' | 'installer_launched' | 'portable_replaced';
+  mode?: 'macos_app_replaced' | 'installer_launched' | 'portable_replaced' | 'file_opened';
   installedVersion?: string;
   backupId?: string;
   targetPath?: string;
   launchedPath?: string;
   errorCode?: string;
   error?: string;
+  expectedBundleId?: string;
+  actualBundleId?: string;
   requiresSignatureConfirmation?: boolean;
   expectedTeamId?: string;
   actualTeamId?: string;
+  appRunning?: boolean;
+}
+
+export interface ElectronLocalAppRollbackResult {
+  ok: boolean;
+  restoredVersion?: string;
+  targetPath?: string;
+  backupId?: string;
+  errorCode?: string;
+  error?: string;
   appRunning?: boolean;
 }
 
@@ -191,10 +203,15 @@ export interface ElectronLocalAppsBridge {
   rollback: (request: {
     repoFullName: string;
     backupId?: string;
-  }) => Promise<{ ok: boolean; restoredVersion?: string; targetPath?: string; error?: string }>;
+    quitRunningApp?: boolean;
+  }) => Promise<ElectronLocalAppRollbackResult>;
   listBackups: (
     repoFullName: string,
   ) => Promise<{ ok: boolean; backups: ElectronLocalAppBackup[] }>;
+  listAllBackups?: () => Promise<{
+    ok: boolean;
+    backupsByRepo: Record<string, ElectronLocalAppBackup[]>;
+  }>;
   runHook: (request: {
     task: {
       repoFullName: string;
@@ -212,14 +229,26 @@ export interface ElectronLocalAppsBridge {
   }) => Promise<ElectronLocalAppHookResult>;
 }
 
+export type ElectronMcpOutdatedReason =
+  'token' | 'url' | 'bridge_path' | 'redact_sensitive' | 'runtime_command';
+
+export interface ElectronMcpBridgeRuntimeInfo {
+  available: boolean;
+  command: string;
+  source: 'path' | 'common_path' | 'override' | 'missing';
+  error?: string | null;
+}
+
 export interface ElectronMcpClientInfo {
   id: string;
   name: string;
   installed: boolean;
   configPath: string;
   configDir: string;
+  configDirExists?: boolean;
   recommendedTransport: 'stdio' | 'http';
   status: 'not_installed' | 'not_configured' | 'configured' | 'token_outdated';
+  outdatedReasons?: ElectronMcpOutdatedReason[];
   configError?: string | null;
 }
 
@@ -243,6 +272,8 @@ export interface ElectronMcpBridgeTestResult {
   latencyMs: number;
   toolCount: number;
   serverName?: string;
+  runtimeCommand?: string;
+  runtimeSource?: 'path' | 'common_path' | 'override' | 'missing';
   error?: string;
 }
 
@@ -419,6 +450,141 @@ export interface ElectronSkillsBridge {
   }>;
 }
 
+export interface ElectronVectorStoreVector {
+  id: string;
+  values: number[];
+  metadata: {
+    full_name: string;
+    description: string;
+    language: string;
+    stars: number;
+    tags: string[];
+    license?: string;
+  };
+}
+
+export interface ElectronVectorStoreQueryMatch {
+  id: string;
+  score: number;
+  metadata: {
+    full_name: string;
+    description: string;
+    language: string;
+    stars: number;
+    tags: string[];
+    license?: string;
+  };
+}
+
+export interface ElectronVectorStoreStatus {
+  vectorCount: number;
+  dimensions: number;
+  modelId?: string;
+  storageBytes: number;
+  dbPath: string;
+  engine: 'sqlite';
+}
+
+export interface ElectronVectorStoreBridge {
+  upsert: (payload: {
+    profileId: string;
+    vectors: ElectronVectorStoreVector[];
+    modelId?: string;
+  }) => Promise<{ upserted: number }>;
+  query: (payload: {
+    profileId: string;
+    vector: number[];
+    topK?: number;
+    threshold?: number;
+    modelId?: string;
+  }) => Promise<{ matches: ElectronVectorStoreQueryMatch[] }>;
+  delete: (payload: { profileId: string; ids: string[]; modelId?: string }) => Promise<{
+    deleted: number;
+  }>;
+  cleanup: (payload: { profileId: string; keepIds: string[]; modelId?: string }) => Promise<{
+    deleted: number;
+  }>;
+  getStatus: (payload: {
+    profileId: string;
+    modelId?: string;
+  }) => Promise<ElectronVectorStoreStatus>;
+  clear: (payload: { profileId: string; modelId?: string }) => Promise<{ deleted: number }>;
+  dropProfile: (payload: { profileId: string }) => Promise<{
+    dropped: boolean;
+    deletedFiles: number;
+  }>;
+}
+
+export interface ElectronOnnxModelStatus {
+  id: string;
+  task: 'embedding' | 'rerank';
+  hfRepoId: string;
+  displayName: string;
+  dimensions?: number;
+  sizeMB: number;
+  downloaded: boolean;
+  diskBytes: number;
+  modelDir: string;
+  missingFiles?: string[];
+}
+
+export interface ElectronOnnxDownloadProgress {
+  modelId: string;
+  file: string;
+  fileIndex: number;
+  totalFiles: number;
+  downloadedBytes: number;
+  totalBytes: number;
+  percent: number;
+  status: 'downloading' | 'verifying' | 'completed' | 'cancelled' | 'error';
+  error?: string;
+}
+
+export interface ElectronOnnxModelsBridge {
+  list: () => Promise<{
+    ok: boolean;
+    models: ElectronOnnxModelStatus[];
+    modelsRoot: string;
+    error?: string;
+  }>;
+  download: (payload: { modelId: string; mirrorBaseUrl?: string }) => Promise<{
+    ok: boolean;
+    model?: ElectronOnnxModelStatus;
+    cancelled?: boolean;
+    error?: string;
+  }>;
+  cancelDownload: (payload: { modelId: string }) => Promise<{ ok: boolean }>;
+  delete: (payload: {
+    modelId: string;
+  }) => Promise<{ ok: boolean; freedBytes?: number; error?: string }>;
+  embed: (payload: {
+    requestId: string;
+    modelId: string;
+    texts: string[];
+    purpose?: 'document' | 'query';
+  }) => Promise<{
+    ok: boolean;
+    vectors?: number[][];
+    dimensions?: number;
+    error?: string;
+    aborted?: boolean;
+  }>;
+  rerank: (payload: {
+    requestId: string;
+    modelId: string;
+    query: string;
+    documents: Array<{ id: string; text: string }>;
+    topN?: number;
+  }) => Promise<{
+    ok: boolean;
+    results?: Array<{ id: string; score: number; rank: number }>;
+    error?: string;
+    aborted?: boolean;
+  }>;
+  cancelInference: (payload: { requestId: string }) => Promise<{ ok: boolean }>;
+  onDownloadProgress: (listener: (progress: ElectronOnnxDownloadProgress) => void) => () => void;
+}
+
 declare module '../services/electronProxy' {
   interface ElectronAPI {
     downloads?: {
@@ -428,6 +594,8 @@ declare module '../services/electronProxy' {
     };
     forkMonitor?: ElectronForkMonitorBridge;
     recovery?: ElectronRecoveryBridge;
+    vectorStore?: ElectronVectorStoreBridge;
+    onnxModels?: ElectronOnnxModelsBridge;
   }
 }
 

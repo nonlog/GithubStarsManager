@@ -9,6 +9,7 @@ import {
 import {
   bindExistingManifestGist,
   bootstrapGistSync,
+  classifyGistApiError,
   inspectRemoteGistSync,
   normalizeGistIdInput,
   pushGistSync,
@@ -354,6 +355,33 @@ describe('gistSyncService', () => {
     ).resolves.toMatchObject({ config: { encryptionEnabled: false } });
   });
 
+  it('blocks silent encryption downgrade based on actual remote manifest even when local config.encryptionEnabled is false', async () => {
+    const { client } = createInMemoryGistClient('AmintaCCCP');
+    const state = makeState({ repositories: [makeRepo(1, { custom_category: 'ai' })] });
+    const encryptedConfig = await bootstrapGistSync(client, state, 'AmintaCCCP', {
+      passphrase: 'secret-passphrase',
+    });
+
+    // Simulate user toggling local encryption off before pushing
+    const locallyDisabledConfig = {
+      ...encryptedConfig,
+      encryptionEnabled: false,
+    };
+
+    await expect(
+      pushGistSync(client, state, locallyDisabledConfig, 'AmintaCCCP'),
+    ).rejects.toMatchObject({
+      code: 'passphrase_required',
+      isEncryptionDowngrade: true,
+    });
+
+    await expect(
+      pushGistSync(client, state, locallyDisabledConfig, 'AmintaCCCP', {
+        allowEncryptionDowngrade: true,
+      }),
+    ).resolves.toMatchObject({ config: { encryptionEnabled: false } });
+  });
+
   it('falls back to getGistFileRaw when remote Gist file is truncated (>1MB)', async () => {
     const { client, store } = createInMemoryGistClient('AmintaCCCP');
     const state = makeState({
@@ -390,5 +418,231 @@ describe('gistSyncService', () => {
     expect(client.getGistFileRaw).toHaveBeenCalledTimes(1);
     expect(inspection.bundle.aiAnalysis.items[0].ai_summary).toBe('Truncated file summary');
     expect(inspection.nextConfig.requiresInitialPull).toBe(false);
+  });
+
+  describe('permission vs not_found error classification', () => {
+    it('classifies Classic PAT missing gist scope returning 404 on POST /gists as missing_gist_scope', async () => {
+      const { client } = createInMemoryGistClient('AmintaCCCP');
+      const err404 = Object.assign(new Error('GitHub API error: 404 Not Found'), {
+        status: 404,
+        githubMessage: 'Not Found',
+        oauthScopes: ['public_repo', 'user'],
+        acceptedOAuthScopes: ['gist'],
+        endpoint: '/gists',
+        method: 'POST',
+      });
+      client.createGist = vi.fn().mockRejectedValue(err404);
+
+      await expect(bootstrapGistSync(client, makeState(), 'AmintaCCCP')).rejects.toMatchObject({
+        code: 'missing_gist_scope',
+      });
+    });
+
+    it('detects missing gist scope upfront via checkGistScope during bootstrap and bind without calling Gist endpoints', async () => {
+      const { client } = createInMemoryGistClient('AmintaCCCP');
+      client.checkGistScope = vi.fn().mockResolvedValue({
+        status: 'missing',
+        scopes: ['public_repo', 'user'],
+      });
+
+      await expect(bootstrapGistSync(client, makeState(), 'AmintaCCCP')).rejects.toMatchObject({
+        code: 'missing_gist_scope',
+      });
+      expect(client.createGist).not.toHaveBeenCalled();
+
+      await expect(
+        bindExistingManifestGist(client, '8f3a9c2e11114b1d', 'AmintaCCCP'),
+      ).rejects.toMatchObject({
+        code: 'missing_gist_scope',
+      });
+      expect(client.getGist).not.toHaveBeenCalled();
+    });
+
+    it('classifies Fine-grained PAT 403 and 404 on POST /gists as missing_gist_scope', async () => {
+      const { client } = createInMemoryGistClient('AmintaCCCP');
+      client.checkGistScope = vi.fn().mockResolvedValue({
+        status: 'unknown',
+        scopes: null,
+      });
+
+      const fineGrained403 = new Error('Resource not accessible by personal access token');
+      fineGrained403.name = 'GitHubTokenPermissionError';
+      client.createGist = vi.fn().mockRejectedValueOnce(fineGrained403);
+
+      await expect(bootstrapGistSync(client, makeState(), 'AmintaCCCP')).rejects.toMatchObject({
+        code: 'missing_gist_scope',
+      });
+
+      const fineGrained404 = Object.assign(new Error('GitHub API error: 404 Not Found'), {
+        status: 404,
+        githubMessage: 'Not Found',
+        endpoint: '/gists',
+        method: 'POST',
+      });
+      client.createGist = vi.fn().mockRejectedValueOnce(fineGrained404);
+
+      await expect(bootstrapGistSync(client, makeState(), 'AmintaCCCP')).rejects.toMatchObject({
+        code: 'missing_gist_scope',
+      });
+    });
+
+    it('distinguishes Classic PAT missing gist scope (404) from genuine missing Gist (404 with gist scope) on GET /gists/{id}', async () => {
+      const { client } = createInMemoryGistClient('AmintaCCCP');
+
+      // Classic PAT lacks gist scope -> missing_gist_scope
+      const missingScope404 = Object.assign(new Error('GitHub API error: 404 Not Found'), {
+        status: 404,
+        githubMessage: 'Not Found',
+        oauthScopes: ['public_repo', 'user'],
+        acceptedOAuthScopes: ['gist'],
+        endpoint: '/gists/8f3a9c2e11114b1d',
+        method: 'GET',
+      });
+      client.getGist = vi.fn().mockRejectedValueOnce(missingScope404);
+      await expect(
+        bindExistingManifestGist(client, '8f3a9c2e11114b1d', 'AmintaCCCP'),
+      ).rejects.toMatchObject({
+        code: 'missing_gist_scope',
+      });
+
+      // Classic PAT HAS gist scope -> genuine not_found
+      const genuineNotFound404 = Object.assign(new Error('GitHub API error: 404 Not Found'), {
+        status: 404,
+        githubMessage: 'Not Found',
+        oauthScopes: ['public_repo', 'gist', 'user'],
+        acceptedOAuthScopes: ['gist'],
+        endpoint: '/gists/8f3a9c2e11114b1d',
+        method: 'GET',
+      });
+      client.getGist = vi.fn().mockRejectedValueOnce(genuineNotFound404);
+      await expect(
+        bindExistingManifestGist(client, '8f3a9c2e11114b1d', 'AmintaCCCP'),
+      ).rejects.toMatchObject({
+        code: 'not_found',
+      });
+    });
+
+    it('classifies GET /gists 404 as missing_gist_scope and preserves rate-limit 403 as unknown', () => {
+      const list404 = Object.assign(new Error('GitHub API error: 404 Not Found'), {
+        status: 404,
+        endpoint: '/gists?page=1&per_page=100',
+        method: 'GET',
+      });
+      expect(classifyGistApiError(list404).code).toBe('missing_gist_scope');
+
+      const fineGrainedGet404 = Object.assign(new Error('GitHub API error: 404 Not Found'), {
+        status: 404,
+        endpoint: '/gists/8f3a9c2e11114b1d',
+        method: 'GET',
+      });
+      expect(classifyGistApiError(fineGrainedGet404, { operation: 'read' }).code).toBe('not_found');
+
+      const rateLimitError = new Error('GitHub API rate limit exceeded. Resets at 12:00:00');
+      expect(classifyGistApiError(rateLimitError, { operation: 'create' }).code).toBe('unknown');
+
+      const secondaryRateLimit403 = Object.assign(new Error('GitHub API error: 403 Forbidden'), {
+        status: 403,
+        githubMessage: 'You have exceeded a secondary rate limit. Please wait a few minutes.',
+      });
+      expect(classifyGistApiError(secondaryRateLimit403, { operation: 'create' })).toMatchObject({
+        code: 'unknown',
+        message: 'You have exceeded a secondary rate limit. Please wait a few minutes.',
+      });
+
+      const abuseDetection403 = Object.assign(new Error('GitHub API error: 403 Forbidden'), {
+        status: 403,
+        githubMessage: 'You have triggered an abuse detection mechanism.',
+      });
+      expect(classifyGistApiError(abuseDetection403, { operation: 'create' })).toMatchObject({
+        code: 'unknown',
+        message: 'You have triggered an abuse detection mechanism.',
+      });
+
+      const tooManyRequests429 = Object.assign(
+        new Error('GitHub API error: 429 Too Many Requests'),
+        {
+          status: 429,
+          githubMessage: 'Too Many Requests',
+        },
+      );
+      expect(classifyGistApiError(tooManyRequests429, { operation: 'create' }).code).toBe(
+        'unknown',
+      );
+    });
+
+    it('keeps auth failures, server errors, and non-gist 404s out of missing_gist_scope', () => {
+      const unauthorized = Object.assign(new Error('GitHub token expired or invalid'), {
+        status: 401,
+      });
+      expect(classifyGistApiError(unauthorized, { operation: 'create' })).toMatchObject({
+        code: 'unknown',
+        message: 'GitHub token expired or invalid',
+      });
+
+      const serverError = Object.assign(new Error('GitHub API error: 502 Bad Gateway'), {
+        status: 502,
+        oauthScopes: ['public_repo', 'user'],
+        acceptedOAuthScopes: ['gist'],
+        endpoint: '/gists',
+        method: 'POST',
+      });
+      expect(classifyGistApiError(serverError, { operation: 'create' }).code).toBe('unknown');
+
+      const preflight404 = Object.assign(new Error('GitHub API error: 404 Not Found'), {
+        status: 404,
+        endpoint: '/user',
+        method: 'GET',
+      });
+      expect(classifyGistApiError(preflight404, { operation: 'create' }).code).toBe('unknown');
+    });
+  });
+
+  it('rejects a module payload whose decoded content hash differs from the manifest', async () => {
+    const { client, store } = createInMemoryGistClient('AmintaCCCP');
+    const state = makeState({
+      repositories: [
+        makeRepo(1, {
+          custom_category: 'devtools',
+          custom_notes: 'Original note',
+        }),
+      ],
+    });
+    const config = await bootstrapGistSync(client, state, 'AmintaCCCP');
+
+    const annotationsGist = store.get(config.modules.annotations.gistId!)!;
+    const filename = Object.keys(annotationsGist.files)[0];
+    const payload = JSON.parse(annotationsGist.files[filename].content!) as {
+      items: Array<Record<string, unknown>>;
+    };
+    payload.items[0].custom_notes = 'Tampered note';
+    annotationsGist.files[filename].content = JSON.stringify(payload);
+
+    await expect(inspectRemoteGistSync(client, config, 'AmintaCCCP')).rejects.toMatchObject({
+      code: 'corrupted_module',
+    });
+  });
+
+  it('detects module Gist updated_at drift as a conflict unless forceOverwrite is set', async () => {
+    const { client, store } = createInMemoryGistClient('AmintaCCCP');
+    const initialState = makeState({
+      repositories: [makeRepo(1, { custom_notes: 'Initial note' })],
+    });
+    const config = await bootstrapGistSync(client, initialState, 'AmintaCCCP');
+    const annotationsGist = store.get(config.modules.annotations.gistId!)!;
+    annotationsGist.updated_at = '2026-12-30T23:59:59Z';
+
+    const changedState = makeState({
+      repositories: [makeRepo(1, { custom_notes: 'Changed note' })],
+    });
+
+    await expect(pushGistSync(client, changedState, config, 'AmintaCCCP')).rejects.toMatchObject({
+      code: 'conflict',
+    });
+
+    await expect(
+      pushGistSync(client, changedState, config, 'AmintaCCCP', { forceOverwrite: true }),
+    ).resolves.toMatchObject({
+      updatedModules: ['annotations'],
+    });
   });
 });

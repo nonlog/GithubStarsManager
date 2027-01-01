@@ -42,6 +42,7 @@ import {
 } from './components/settings/SettingsDirtyContext';
 import { logger } from './services/logger';
 import { UpdateNotificationBanner } from './components/UpdateNotificationBanner';
+import { UpdateDetailsModal } from './components/UpdateDetailsModal';
 import { ProfileStatusBanners } from './components/ProfileStatusBanners';
 import { ListsPushIndicator } from './components/ListsPushIndicator';
 import { BackgroundAIAnalysisIndicator } from './components/BackgroundAIAnalysisIndicator';
@@ -57,6 +58,7 @@ import { AheadForkExplorerHost } from './components/AheadForkExplorerHost';
 import { GlobalCommandPalette } from './components/GlobalCommandPalette';
 import { useBackendLifecycle } from './features/lifecycle/hooks/useBackendLifecycle';
 import { useAICacheMaintenance } from './hooks/useAICacheMaintenance';
+import { useKnowledgeBaseAutoSync } from './features/settings/hooks/useKnowledgeBaseSync';
 import { useAppHeaderOffset } from './hooks/useToastViewportOffset';
 import { useForkMonitorRootBridge } from './features/forks/hooks/useForkMonitorBridge';
 import { hasActiveSearchFilters } from './utils/repoSearch';
@@ -509,6 +511,7 @@ function App() {
   useAutoUpdateCheck();
   useBackendLifecycle(hasHydrated);
   useAICacheMaintenance(hasHydrated);
+  useKnowledgeBaseAutoSync();
   useForkMonitorRootBridge();
   const topShellRef = useRef<HTMLDivElement | null>(null);
   useAppHeaderOffset(topShellRef);
@@ -790,6 +793,7 @@ function App() {
         <ProfileStatusBanners />
         <UpdateNotificationBanner />
         <Header />
+        <div id="app-top-shell-clipboard-slot" data-testid="clipboard-banner-slot" />
       </div>
       <main tabIndex={-1} className="app-main focus:outline-none">
         {/* Lazy-mounted keep-alive shell: each top-level view mounts on first
@@ -824,6 +828,7 @@ function App() {
       </FloatingOverlayDock>
       <PluginPageHost />
       <DeepLinkHost hasHydrated={hasHydrated} />
+      <UpdateDetailsModal />
       <AheadForkExplorerHost />
       <GlobalCommandPalette />
     </div>

@@ -20,6 +20,7 @@ import {
   CircleCheck,
   Sparkles,
   RefreshCw,
+  RotateCcw,
   ShieldAlert,
   AlertTriangle,
 } from 'lucide-react';
@@ -60,6 +61,7 @@ import {
 import type { InstallablePlatform } from '../types/installableAsset';
 import type { RepoReleaseRule } from '../types/releaseMonitor';
 import type { LocalAppUpdateLog } from '../features/releases/hooks/useLocalAppUpdater';
+import { resolveAssetLocalUpdateCapability } from '../features/releases/application/localAppUpdaterErrors';
 
 interface DownloadLink {
   name: string;
@@ -121,6 +123,7 @@ interface ReleaseCardProps {
   isUpdatable?: boolean;
   isDesktopApp?: boolean;
   hasRollbackBackup?: boolean;
+  latestRollbackVersion?: string;
   applyingTaskId?: string | null;
   runningHookTaskId?: string | null;
   isRollingBack?: boolean;
@@ -129,7 +132,7 @@ interface ReleaseCardProps {
   onRefreshInstalledVersion?: (repoFullName: string, rule: RepoReleaseRule) => void;
   onInstallAsset?: (task: DesktopDownloadTask, rule?: RepoReleaseRule) => void;
   onRunHookForAsset?: (task: DesktopDownloadTask, rule: RepoReleaseRule) => void;
-  onRollbackUpdate?: (repoFullName: string) => void;
+  onRollbackUpdate?: (repoFullName: string, taskId?: string) => void;
 }
 
 const AssetCompatibilityBadge: React.FC<{
@@ -205,6 +208,7 @@ const ReleaseCard: React.FC<ReleaseCardProps> = memo(
     isUpdatable = false,
     isDesktopApp = false,
     hasRollbackBackup = false,
+    latestRollbackVersion,
     applyingTaskId = null,
     runningHookTaskId = null,
     isRollingBack = false,
@@ -449,6 +453,27 @@ const ReleaseCard: React.FC<ReleaseCardProps> = memo(
                       {t('localUpdater.refresh-version')}
                     </button>
                   )}
+                  {isDesktopApp && hasRollbackBackup && onRollbackUpdate && (
+                    <button
+                      type="button"
+                      disabled={isRollingBack}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRollbackUpdate(release.repository.full_name);
+                      }}
+                      className="relative z-10 inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xs border border-subtle bg-paper px-1.5 py-0.5 text-caption font-medium text-secondary transition-colors hover:border-destructive/50 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      data-testid="release-card-rollback-btn"
+                    >
+                      <RotateCcw className="size-3 shrink-0" aria-hidden="true" />
+                      <span>
+                        {latestRollbackVersion
+                          ? t('localUpdater.rollback-previous-version', {
+                              version: latestRollbackVersion,
+                            })
+                          : t('localUpdater.rollback-previous')}
+                      </span>
+                    </button>
+                  )}
                   {riskSignals.hasSecurityFix && securityBadgeText && (
                     <Popover>
                       <PopoverTrigger asChild>
@@ -550,8 +575,8 @@ const ReleaseCard: React.FC<ReleaseCardProps> = memo(
               </div>
             </div>
 
-            {/* 固定时间列与 5 列操作区栅格：保证不同行（有无资源/日志/AI 总结/资产更新徽标）
-              的时间与各个按钮在纵向上严格对齐。 */}
+            {/* 固定时间列与按界面语言自适应宽度的操作区：
+              按钮采用自然内容宽度与统一间距，宽屏下缺项时用同文案宽度的不可见占位保持纵向列对齐。 */}
             <div className="flex items-center gap-4 shrink-0 self-center md:justify-end">
               <div className="hidden md:flex md:w-[168px] shrink-0 flex-col justify-center gap-1 text-label-sm text-tertiary tabular-nums">
                 <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
@@ -579,165 +604,192 @@ const ReleaseCard: React.FC<ReleaseCardProps> = memo(
                   </div>
                 )}
               </div>
-              {/* 固定 5 列栅格：资源 / 日志 / AI 总结 / 取消订阅 / GitHub 外链，缺项时保留占位 */}
-              <div className="app-row-actions relative z-10 flex items-center justify-end shrink-0 xl:grid xl:w-auto xl:grid-cols-[6.5rem_6.25rem_7.25rem_2rem_2rem] xl:items-center xl:justify-items-end">
-                <div className="flex items-center justify-end xl:w-full">
-                  {downloadLinks.length > 0 && (
-                    <Button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onToggleAssets(release.id);
-                      }}
-                      variant={isAssetsExpanded ? 'secondary' : 'ghost'}
-                      className="app-row-action app-row-action--label min-w-0 max-w-full whitespace-nowrap"
-                      title={
-                        isAssetsExpanded
-                          ? t('releaseCard.hide-assets')
-                          : t('releaseCard.show-assets')
-                      }
-                      aria-label={`${t('releaseCard.assets')} (${isAssetsExpanded ? t('releaseCard.hide-assets') : t('releaseCard.show-assets')})`}
-                      data-release-action-label
-                      aria-expanded={isAssetsExpanded}
-                    >
-                      {isAssetsExpanded ? (
-                        <FolderOpen className="size-3.5 shrink-0" />
-                      ) : (
-                        <Folder className="size-3.5 shrink-0" />
-                      )}
-                      <span className="min-w-0 truncate text-label-sm font-medium">
-                        {t('releaseCard.assets')}
-                      </span>
-                      {isAssetsExpanded ? (
-                        <ChevronUp className="size-3 shrink-0" />
-                      ) : (
-                        <ChevronDown className="size-3 shrink-0" />
-                      )}
-                    </Button>
-                  )}
-                </div>
-
-                <div className="flex items-center justify-end xl:w-full">
-                  {release.body && (
-                    <Button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onToggleReleaseNotes(release.id);
-                      }}
-                      variant={isReleaseNotesExpanded ? 'secondary' : 'ghost'}
-                      className="app-row-action app-row-action--label min-w-0 max-w-full whitespace-nowrap"
-                      title={
-                        isReleaseNotesExpanded
-                          ? t('releaseCard.hide-changelog')
-                          : t('releaseCard.show-changelog')
-                      }
-                      aria-label={`${t('releaseCard.notes')} (${isReleaseNotesExpanded ? t('releaseCard.hide-changelog') : t('releaseCard.show-changelog')})`}
-                      data-release-action-label
-                      aria-expanded={isReleaseNotesExpanded}
-                    >
-                      <BookOpen className="size-3.5 shrink-0" />
-                      <span className="min-w-0 truncate text-label-sm font-medium">
-                        {t('releaseCard.notes')}
-                      </span>
-                      {isReleaseNotesExpanded ? (
-                        <ChevronUp className="size-3 shrink-0" />
-                      ) : (
-                        <ChevronDown className="size-3 shrink-0" />
-                      )}
-                    </Button>
-                  )}
-                </div>
-
-                <div className="flex items-center justify-end xl:w-full">
-                  {release.body?.trim() &&
-                    (!aiConfigStatus.isConfigured && summary.status !== 'done' ? (
-                      <AISetupPopover reason={aiConfigStatus.reason} stopPropagation>
-                        <Button
-                          type="button"
-                          onClick={(e) => e.stopPropagation()}
-                          variant="ghost"
-                          className="app-row-action app-row-action--label min-w-0 max-w-full whitespace-nowrap"
-                          title={t('releaseCard.ai-summary-of-this-update')}
-                          aria-label={`${t('releaseCard.summary')} (${t('releaseCard.ai-summary-of-this-update')})`}
-                          data-release-action-label
-                        >
-                          <Sparkles className="size-3.5 shrink-0" />
-                          <span className="min-w-0 truncate text-label-sm font-medium">
-                            {t('releaseCard.summary')}
-                          </span>
-                          <AISetupIndicatorDot />
-                        </Button>
-                      </AISetupPopover>
+              <div
+                className="app-row-actions relative z-10 flex items-center justify-end shrink-0"
+                data-release-actions
+              >
+                {downloadLinks.length > 0 ? (
+                  <Button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleAssets(release.id);
+                    }}
+                    variant={isAssetsExpanded ? 'secondary' : 'ghost'}
+                    className="app-row-action app-row-action--label shrink-0 whitespace-nowrap"
+                    title={
+                      isAssetsExpanded ? t('releaseCard.hide-assets') : t('releaseCard.show-assets')
+                    }
+                    aria-label={`${t('releaseCard.assets')} (${isAssetsExpanded ? t('releaseCard.hide-assets') : t('releaseCard.show-assets')})`}
+                    data-release-action-label
+                    aria-expanded={isAssetsExpanded}
+                  >
+                    {isAssetsExpanded ? (
+                      <FolderOpen className="size-3.5 shrink-0" />
                     ) : (
+                      <Folder className="size-3.5 shrink-0" />
+                    )}
+                    <span className="text-label-sm font-medium">{t('releaseCard.assets')}</span>
+                    {isAssetsExpanded ? (
+                      <ChevronUp className="size-3.5 shrink-0" />
+                    ) : (
+                      <ChevronDown className="size-3.5 shrink-0" />
+                    )}
+                  </Button>
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    data-release-action-placeholder="assets"
+                    className="release-action-placeholder app-row-action app-row-action--label shrink-0 whitespace-nowrap"
+                  >
+                    <span className="release-action-placeholder-icon" />
+                    <span
+                      className="release-action-placeholder-text text-label-sm font-medium"
+                      data-placeholder-label={t('releaseCard.assets')}
+                    />
+                    <span className="release-action-placeholder-icon" />
+                  </span>
+                )}
+
+                {release.body ? (
+                  <Button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleReleaseNotes(release.id);
+                    }}
+                    variant={isReleaseNotesExpanded ? 'secondary' : 'ghost'}
+                    className="app-row-action app-row-action--label shrink-0 whitespace-nowrap"
+                    title={
+                      isReleaseNotesExpanded
+                        ? t('releaseCard.hide-changelog')
+                        : t('releaseCard.show-changelog')
+                    }
+                    aria-label={`${t('releaseCard.notes')} (${isReleaseNotesExpanded ? t('releaseCard.hide-changelog') : t('releaseCard.show-changelog')})`}
+                    data-release-action-label
+                    aria-expanded={isReleaseNotesExpanded}
+                  >
+                    <BookOpen className="size-3.5 shrink-0" />
+                    <span className="text-label-sm font-medium">{t('releaseCard.notes')}</span>
+                    {isReleaseNotesExpanded ? (
+                      <ChevronUp className="size-3.5 shrink-0" />
+                    ) : (
+                      <ChevronDown className="size-3.5 shrink-0" />
+                    )}
+                  </Button>
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    data-release-action-placeholder="notes"
+                    className="release-action-placeholder app-row-action app-row-action--label shrink-0 whitespace-nowrap"
+                  >
+                    <span className="release-action-placeholder-icon" />
+                    <span
+                      className="release-action-placeholder-text text-label-sm font-medium"
+                      data-placeholder-label={t('releaseCard.notes')}
+                    />
+                    <span className="release-action-placeholder-icon" />
+                  </span>
+                )}
+
+                {release.body?.trim() ? (
+                  !aiConfigStatus.isConfigured && summary.status !== 'done' ? (
+                    <AISetupPopover reason={aiConfigStatus.reason} stopPropagation>
                       <Button
-                        onClick={handleToggleSummary}
-                        disabled={summary.status === 'loading'}
-                        variant={isSummaryExpanded ? 'secondary' : 'ghost'}
-                        className="app-row-action app-row-action--label min-w-0 max-w-full whitespace-nowrap disabled:opacity-70"
-                        title={
-                          isSummaryExpanded
-                            ? t('releaseCard.hide-ai-summary')
-                            : summary.status === 'error'
-                              ? t('releaseCard.retry-ai-summary')
-                              : t('releaseCard.ai-summary-of-this-update')
-                        }
-                        aria-label={`${t('releaseCard.summary')} (${
-                          isSummaryExpanded
-                            ? t('releaseCard.hide-ai-summary')
-                            : summary.status === 'error'
-                              ? t('releaseCard.retry-ai-summary')
-                              : t('releaseCard.ai-summary-of-this-update')
-                        })`}
+                        type="button"
+                        onClick={(e) => e.stopPropagation()}
+                        variant="ghost"
+                        className="app-row-action app-row-action--label shrink-0 whitespace-nowrap"
+                        title={t('releaseCard.ai-summary-of-this-update')}
+                        aria-label={`${t('releaseCard.summary')} (${t('releaseCard.ai-summary-of-this-update')})`}
                         data-release-action-label
-                        aria-expanded={isSummaryExpanded}
                       >
-                        {summary.status === 'loading' ? (
-                          <LoaderCircle className="size-3.5 shrink-0 animate-spin" />
-                        ) : (
-                          <Sparkles className="size-3.5 shrink-0" />
-                        )}
-                        <span className="min-w-0 truncate text-label-sm font-medium">
+                        <Sparkles className="size-3.5 shrink-0" />
+                        <span className="text-label-sm font-medium">
                           {t('releaseCard.summary')}
                         </span>
-                        {summary.status !== 'loading' &&
-                          (isSummaryExpanded ? (
-                            <ChevronUp className="size-3 shrink-0" />
-                          ) : (
-                            <ChevronDown className="size-3 shrink-0" />
-                          ))}
+                        <span className="release-action-trailing-slot" aria-hidden="true">
+                          <AISetupIndicatorDot />
+                        </span>
                       </Button>
-                    ))}
-                </div>
+                    </AISetupPopover>
+                  ) : (
+                    <Button
+                      onClick={handleToggleSummary}
+                      disabled={summary.status === 'loading'}
+                      variant={isSummaryExpanded ? 'secondary' : 'ghost'}
+                      className="app-row-action app-row-action--label shrink-0 whitespace-nowrap disabled:opacity-70"
+                      title={
+                        isSummaryExpanded
+                          ? t('releaseCard.hide-ai-summary')
+                          : summary.status === 'error'
+                            ? t('releaseCard.retry-ai-summary')
+                            : t('releaseCard.ai-summary-of-this-update')
+                      }
+                      aria-label={`${t('releaseCard.summary')} (${
+                        isSummaryExpanded
+                          ? t('releaseCard.hide-ai-summary')
+                          : summary.status === 'error'
+                            ? t('releaseCard.retry-ai-summary')
+                            : t('releaseCard.ai-summary-of-this-update')
+                      })`}
+                      data-release-action-label
+                      aria-expanded={isSummaryExpanded}
+                    >
+                      {summary.status === 'loading' ? (
+                        <LoaderCircle className="size-3.5 shrink-0 animate-spin" />
+                      ) : (
+                        <Sparkles className="size-3.5 shrink-0" />
+                      )}
+                      <span className="text-label-sm font-medium">{t('releaseCard.summary')}</span>
+                      {summary.status === 'loading' ? (
+                        <span className="release-action-trailing-slot" aria-hidden="true" />
+                      ) : isSummaryExpanded ? (
+                        <ChevronUp className="size-3.5 shrink-0" />
+                      ) : (
+                        <ChevronDown className="size-3.5 shrink-0" />
+                      )}
+                    </Button>
+                  )
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    data-release-action-placeholder="summary"
+                    className="release-action-placeholder app-row-action app-row-action--label shrink-0 whitespace-nowrap"
+                  >
+                    <span className="release-action-placeholder-icon" />
+                    <span
+                      className="release-action-placeholder-text text-label-sm font-medium"
+                      data-placeholder-label={t('releaseCard.summary')}
+                    />
+                    <span className="release-action-placeholder-icon" />
+                  </span>
+                )}
 
-                <div className="flex items-center justify-center xl:w-8">
-                  <Button
-                    variant="ghost"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onUnsubscribe(release.repository.id);
-                    }}
-                    className="app-row-action"
-                    title={t('releaseCard.unsubscribe-from-releases')}
-                    aria-label={t('releaseCard.unsubscribe-from-releases')}
-                  >
-                    <BellOff className="size-3.5" />
-                  </Button>
-                </div>
-                <div className="flex items-center justify-center xl:w-8">
-                  <a
-                    href={release.html_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="app-row-action"
-                    title={t('releaseCard.view-on-github')}
-                    aria-label={t('releaseCard.view-on-github')}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onMarkAsRead(release.id);
-                    }}
-                  >
-                    <ExternalLink className="size-3.5" />
-                  </a>
-                </div>
+                <Button
+                  variant="ghost"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onUnsubscribe(release.repository.id);
+                  }}
+                  className="app-row-action shrink-0"
+                  title={t('releaseCard.unsubscribe-from-releases')}
+                  aria-label={t('releaseCard.unsubscribe-from-releases')}
+                >
+                  <BellOff className="size-3.5" />
+                </Button>
+                <a
+                  href={release.html_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="app-row-action shrink-0"
+                  title={t('releaseCard.view-on-github')}
+                  aria-label={t('releaseCard.view-on-github')}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onMarkAsRead(release.id);
+                  }}
+                >
+                  <ExternalLink className="size-3.5" />
+                </a>
               </div>
             </div>
           </div>
@@ -951,6 +1003,11 @@ const ReleaseCard: React.FC<ReleaseCardProps> = memo(
                           }
                           triggerDesktopDownload();
                         };
+                        const installActionMode = resolveAssetLocalUpdateCapability({
+                          fileName: link.name,
+                          isSourceCode: link.isSourceCode,
+                          repoRule,
+                        });
 
                         return (
                           <div
@@ -1013,16 +1070,28 @@ const ReleaseCard: React.FC<ReleaseCardProps> = memo(
                                   onRedownload={triggerDesktopDownload}
                                   onInstallUpdate={
                                     isDesktopApp && desktopTask && onInstallAsset
-                                      ? () => onInstallAsset(desktopTask, repoRule)
+                                      ? () =>
+                                          // Only a real replacement may receive the bound
+                                          // local target; "open" actions must never let the
+                                          // main process copy the file over it.
+                                          onInstallAsset(
+                                            desktopTask,
+                                            installActionMode === 'replace_local_app'
+                                              ? repoRule
+                                              : undefined,
+                                          )
                                       : undefined
                                   }
                                   isInstallingUpdate={Boolean(
                                     desktopTask && applyingTaskId === desktopTask.id,
                                   )}
+                                  installActionMode={installActionMode}
                                   installButtonLabel={
-                                    /\.(pkg|exe|msi|deb|rpm)$/i.test(link.name)
-                                      ? t('localUpdater.open-installer')
-                                      : t('localUpdater.update-local-app')
+                                    installActionMode === 'replace_local_app'
+                                      ? t('localUpdater.update-local-app')
+                                      : installActionMode === 'open_installer'
+                                        ? t('localUpdater.open-installer')
+                                        : t('localUpdater.open-file')
                                   }
                                   onRunHook={
                                     isDesktopApp &&
@@ -1038,10 +1107,15 @@ const ReleaseCard: React.FC<ReleaseCardProps> = memo(
                                   )}
                                   onRollback={
                                     isDesktopApp && hasRollbackBackup && onRollbackUpdate
-                                      ? () => onRollbackUpdate(release.repository.full_name)
+                                      ? () =>
+                                          onRollbackUpdate(
+                                            release.repository.full_name,
+                                            desktopTask?.id,
+                                          )
                                       : undefined
                                   }
                                   isRollingBack={isRollingBack}
+                                  latestRollbackVersion={latestRollbackVersion}
                                   onMarkInstalled={
                                     onMarkInstalled
                                       ? () =>
